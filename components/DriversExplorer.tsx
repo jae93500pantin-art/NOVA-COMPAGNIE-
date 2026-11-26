@@ -161,7 +161,9 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
       if (deferredQuery) {
         const q = deferredQuery.toLowerCase();
         const hay =
-          `${d.firstName} ${d.lastName} ${d.car.make} ${d.car.model}`.toLowerCase();
+          `${d.firstName} ${d.lastName} ${d.car.make} ${d.car.model} ${(d.vehicles ?? [])
+            .map((v) => `${v.make} ${v.model}`)
+            .join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

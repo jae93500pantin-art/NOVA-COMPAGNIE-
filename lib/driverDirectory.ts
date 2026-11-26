@@ -14,6 +14,7 @@ import {
   sanitizeTransferDestinationIds,
 } from "@/lib/transfer";
 import type { Driver, VehicleCategory } from "@/lib/types";
+import { primaryFirst, withSinglePrimary, type PublicVehicle } from "@/lib/vehicles";
 
 /**
  * L'annuaire des chauffeurs, lu en base.
@@ -163,9 +164,12 @@ export const listDirectory = cache(async (): Promise<Driver[]> => {
     client.from("profiles").select(columns).in("id", ids);
   // Profils et pièces ne dépendent que des ids : lus EN PARALLÈLE. En série,
   // chaque aller-retour VM → Supabase s'ajoutait au temps de chaque clic.
-  const [profileRes, { expired, verified }] = await Promise.all([
+  const [profileRes, { expired, verified }, fleets] = await Promise.all([
     readProfilesWithFallback(readProfiles),
     documentState(client, ids),
+    // Sans photos dans la liste : des data-URLs pour chaque véhicule de chaque
+    // chauffeur alourdiraient la page pour une vignette qui ne les montre pas.
+    readFleets(client, ids, false),
   ]);
   const { data: profileRows, error: profileError } = profileRes;
   if (profileError) {
@@ -185,7 +189,7 @@ export const listDirectory = cache(async (): Promise<Driver[]> => {
       if (!profile || profile.status !== "approved" || !row.slug) return null;
       // Pièce obligatoire périmée : la fiche se retire d'elle-même.
       if (expired.has(row.id)) return null;
-      const driver = toDriver(row, profile, verified.has(row.id));
+      const driver = toDriver(row, profile, verified.has(row.id), fleets.get(row.id));
       return isListable(driver) ? driver : null;
     })
     .filter((d): d is Driver => d !== null);
@@ -261,9 +265,10 @@ export const getDirectoryDriver = cache(async (slug: string): Promise<Driver | n
   const readProfile = (columns: string) =>
     client.from("profiles").select(columns).eq("id", accountId).maybeSingle();
   // Profil et pièces en parallèle : l'id de compte est déjà celui de `drivers`.
-  const [profileRes, { expired, verified }] = await Promise.all([
+  const [profileRes, { expired, verified }, fleets] = await Promise.all([
     readProfilesWithFallback(readProfile),
     documentState(client, [accountId]),
+    readFleets(client, [accountId], true),
   ]);
   const { data: profile } = profileRes;
 
@@ -274,7 +279,12 @@ export const getDirectoryDriver = cache(async (slug: string): Promise<Driver | n
   // ne laisse pas la fiche accessible par son URL directe.
   if (expired.has(p.id)) return null;
 
-  const driver = toDriver(row as unknown as DriverRow, p, verified.has(p.id));
+  const driver = toDriver(
+    row as unknown as DriverRow,
+    p,
+    verified.has(p.id),
+    fleets.get(p.id)
+  );
   return isListable(driver) ? driver : null;
 });
 
@@ -367,6 +377,62 @@ async function documentState(
   return { expired, verified };
 }
 
+/**
+ * Les véhicules de chaque chauffeur, par id de compte.
+ *
+ * ⚠️ La colonne `plate` n'est JAMAIS sélectionnée : `vehicles` n'est pas en
+ * lecture publique précisément pour elle, et ce module lit en service role.
+ *
+ * En cas d'échec, une carte vide : chaque fiche retombe sur `car_*`. Perdre
+ * les véhicules secondaires vaut mieux que vider l'annuaire.
+ */
+async function readFleets(
+  client: NonNullable<ReturnType<typeof db>>,
+  ids: string[],
+  withPhotos: boolean
+): Promise<Map<string, PublicVehicle[]>> {
+  const fleets = new Map<string, PublicVehicle[]>();
+  if (ids.length === 0) return fleets;
+  const columns = `owner_id, category, make, model, year, color, seats, is_primary${
+    withPhotos ? ", photos" : ""
+  }`;
+  const { data, error } = await client
+    .from("vehicles")
+    .select(columns)
+    .in("owner_id", ids)
+    .order("created_at", { ascending: true });
+  if (error) {
+    console.error(`[annuaire] véhicules illisibles : ${error.message}`);
+    return fleets;
+  }
+  for (const r of (data ?? []) as unknown as {
+    owner_id: string;
+    category: string;
+    make: string | null;
+    model: string | null;
+    year: number | null;
+    color: string | null;
+    seats: number | null;
+    is_primary: boolean | null;
+    photos?: string[] | null;
+  }[]) {
+    if (!CATEGORIES.includes(r.category as VehicleCategory)) continue;
+    const list = fleets.get(r.owner_id) ?? [];
+    list.push({
+      category: r.category as VehicleCategory,
+      make: r.make === "—" ? "" : r.make ?? "",
+      model: r.model === "—" ? "" : r.model ?? "",
+      year: r.year,
+      color: r.color ?? "",
+      seats: r.seats,
+      photos: r.photos ?? [],
+      isPrimary: r.is_primary === true,
+    });
+    fleets.set(r.owner_id, list);
+  }
+  return fleets;
+}
+
 /** Les slugs publiables — pour un futur sitemap (plus de `generateStaticParams` : voir /drivers/[id]). */
 export async function listDirectorySlugs(): Promise<string[]> {
   return (await listDirectory()).map((d) => d.id);
@@ -387,11 +453,40 @@ export async function listDirectorySlugs(): Promise<string[]> {
 function toDriver(
   row: DriverRow,
   profile: ProfileRow,
-  documentsVerified: boolean
+  documentsVerified: boolean,
+  fleet: PublicVehicle[] = []
 ): Driver {
-  const categories = (row.categories ?? []).filter((c): c is VehicleCategory =>
-    CATEGORIES.includes(c as VehicleCategory)
-  );
+  const car = {
+    make: row.car_make ?? "",
+    model: row.car_model ?? "",
+    year: row.car_year ?? 0,
+    color: row.car_color ?? "",
+    photos: row.car_photos ?? [],
+  };
+  // Sans ligne `vehicles` (dossier antérieur, lecture échouée), le véhicule
+  // d'affichage tient lieu de liste — à condition d'en être un.
+  const vehicles: PublicVehicle[] =
+    fleet.length > 0
+      ? primaryFirst(withSinglePrimary(fleet))
+      : car.make || car.model
+      ? [
+          {
+            category: (row.categories?.[0] as VehicleCategory) ?? "Business",
+            make: car.make,
+            model: car.model,
+            year: car.year || null,
+            color: car.color,
+            seats: null,
+            photos: car.photos,
+            isPrimary: true,
+          },
+        ]
+      : [];
+  // Gammes : celles de la fiche, plus celles de chaque véhicule — un
+  // chauffeur qui a une berline et un van paraît sous les deux filtres.
+  const categories = Array.from(
+    new Set([...(row.categories ?? []), ...vehicles.map((v) => v.category)])
+  ).filter((c): c is VehicleCategory => CATEGORIES.includes(c as VehicleCategory));
   const category = categories[0];
 
   return {
@@ -403,13 +498,8 @@ function toDriver(
     cityId: row.city_id,
     languages: row.languages ?? [],
     experienceYears: row.experience_years ?? 0,
-    car: {
-      make: row.car_make ?? "",
-      model: row.car_model ?? "",
-      year: row.car_year ?? 0,
-      color: row.car_color ?? "",
-      photos: row.car_photos ?? [],
-    },
+    car,
+    vehicles,
     categories,
     transferDestinations: sanitizeTransferDestinationIds(
       row.transfer_destinations

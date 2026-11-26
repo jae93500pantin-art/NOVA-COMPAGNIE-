@@ -18,7 +18,7 @@ import { getCity } from "@/lib/cities";
 import { Gallery } from "@/components/Gallery";
 import { DriverContactCard } from "@/components/DriverContactCard";
 import { DriverAvatar } from "@/components/DriverAvatar";
-import { DriverVehicle } from "@/components/DriverVehicle";
+import { DriverVehicles } from "@/components/DriverVehicles";
 import { DriverReviews } from "@/components/DriverReviews";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 
@@ -191,18 +191,8 @@ export default async function DriverProfile({ params }: { params: { id: string }
             ))}
           </div>
 
-          {/* Vehicle */}
-          <section className="mt-8">
-            <h2 className="text-lg font-semibold text-white">Le véhicule</h2>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl glass p-5">
-              <DriverVehicle driver={driver} />
-              <div className="flex flex-wrap gap-2">
-                {driver.categories.map((c) => (
-                  <span key={c} className="chip">{c}</span>
-                ))}
-              </div>
-            </div>
-          </section>
+          {/* Véhicules — tous, le principal en tête. */}
+          <DriverVehicles driver={driver} />
 
           {/* Languages — masqué quand le chauffeur n'en a déclaré aucune. */}
           {driver.languages.length > 0 && (

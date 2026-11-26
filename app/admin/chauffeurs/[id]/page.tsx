@@ -100,12 +100,21 @@ export default async function DriverReviewPage({
     .eq("id", params.id)
     .maybeSingle();
 
-  const { data: vehicleRow } = await db
+  // Tous ses véhicules, le principal d'abord : chaque plaque se compare à
+  // une carte grise du dossier.
+  const { data: vehicleRows } = await db
     .from("vehicles")
-    .select("make, model, year, plate")
+    .select("make, model, year, plate, is_primary")
     .eq("owner_id", params.id)
-    .eq("is_primary", true)
-    .maybeSingle();
+    .order("is_primary", { ascending: false })
+    .order("created_at", { ascending: true });
+  const vehicleSummary = ((vehicleRows ?? []) as {
+    make: string;
+    model: string;
+    plate: string | null;
+  }[])
+    .map((v) => `${v.make} ${v.model} — ${v.plate || "plaque non renseignée"}`)
+    .join(" ; ");
 
   const { documents, schemaReady } = await listDocumentsForReview(params.id);
 
@@ -155,9 +164,7 @@ export default async function DriverReviewPage({
           licenceNumber: (driverRow as Record<string, string> | null)?.licence_number ?? "",
           vtcCardNumber: (driverRow as Record<string, string> | null)?.vtc_card_number ?? "",
           siret: (driverRow as Record<string, string> | null)?.siret ?? "",
-          vehicle: vehicleRow
-            ? `${(vehicleRow as Record<string, string>).make} ${(vehicleRow as Record<string, string>).model} — ${(vehicleRow as Record<string, string>).plate}`
-            : "",
+          vehicle: vehicleSummary,
         }}
         documents={documents}
         schemaReady={schemaReady}

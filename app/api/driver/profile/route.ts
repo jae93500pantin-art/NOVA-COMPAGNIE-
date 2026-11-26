@@ -13,6 +13,12 @@ import {
 import { sanitizeText, rateLimit } from "@/lib/validation";
 import { isValidSiren } from "@/lib/siren";
 import type { VehicleCategory } from "@/lib/types";
+import {
+  primaryVehicle,
+  sanitizeVehicles,
+  vehicleCategories,
+  type VehicleInput,
+} from "@/lib/vehicles";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -118,11 +124,21 @@ export async function GET() {
     (flat ?? {}) as { airport_flat_rates?: unknown; airport_flat_rate?: unknown }
   );
 
+  // Ses véhicules, plaque comprise : c'est le propriétaire qui lit.
+  const { data: vehicleRows } = await g.db
+    .from("vehicles")
+    .select(VEHICLE_COLUMNS)
+    .eq("owner_id", g.user.id)
+    .order("is_primary", { ascending: false })
+    .order("created_at", { ascending: true });
+  const vehicles = ((vehicleRows ?? []) as unknown as VehicleRow[]).map(fromVehicleRow);
+
   // Pas encore de fiche : on renvoie `null` plutôt qu'un 404. L'absence de
   // fiche est l'état NORMAL d'un chauffeur qui vient de s'inscrire, pas une
   // erreur — le formulaire doit s'ouvrir vide.
   return Response.json({
     profile: data ?? null,
+    vehicles,
     airportFlatRates,
     status: g.user.status,
   });
@@ -147,7 +163,25 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "JSON invalide" }, { status: 400 });
   }
 
-  const category = CATEGORIES.includes(body.category as VehicleCategory)
+  /**
+   * Deux formes de corps :
+   *  - `vehicles: [...]` (édition du profil) — la liste complète, qui
+   *    REMPLACE celle en base ;
+   *  - les champs `car*` / `category` d'un seul véhicule (tunnel
+   *    d'inscription), qui ne touchent qu'au véhicule principal.
+   */
+  const fleet = Array.isArray(body.vehicles) ? sanitizeVehicles(body.vehicles) : null;
+  if (fleet && fleet.length === 0) {
+    return Response.json(
+      { error: "Renseignez au moins un véhicule (marque et modèle)." },
+      { status: 400 }
+    );
+  }
+  const primary = fleet ? primaryVehicle(fleet) : undefined;
+
+  const category = primary
+    ? primary.category
+    : CATEGORIES.includes(body.category as VehicleCategory)
     ? (body.category as VehicleCategory)
     : "Business";
 
@@ -171,7 +205,9 @@ export async function POST(req: NextRequest) {
   }
   const airportFlatRates = parsedFlat ? parsedFlat.rates : null;
 
-  const photos = Array.isArray(body.carPhotos)
+  const photos = primary
+    ? primary.photos
+    : Array.isArray(body.carPhotos)
     ? (body.carPhotos as unknown[])
         .filter((p): p is string => typeof p === "string")
         .slice(0, 8)
@@ -213,7 +249,9 @@ export async function POST(req: NextRequest) {
     ),
     bio: sanitizeText(body.bio, 600),
     available: body.available === true,
-    categories: [category],
+    // L'union des gammes de ses véhicules : un chauffeur qui a une berline et
+    // un van paraît sous les deux filtres.
+    categories: fleet ? vehicleCategories(fleet) : [category],
     // L'interrupteur unique se déplie en liste complète : c'est la forme
     // stockée, celle que l'index GIN et tous les filtres interrogent déjà.
     transfer_destinations: sanitizeTransferDestinationIds(
@@ -221,10 +259,12 @@ export async function POST(req: NextRequest) {
     ),
     price_per_hour: pricePerHour,
     price_per_day: pricePerDay,
-    car_make: sanitizeText(body.carMake, 40),
-    car_model: sanitizeText(body.carModel, 40),
-    car_year: Number.isFinite(year) && year > 1900 ? year : null,
-    car_color: sanitizeText(body.carColor, 30),
+    // Les champs `car_*` restent la copie d'affichage du véhicule PRINCIPAL :
+    // carte d'annuaire, carte, recherche transfert les lisent sans jointure.
+    car_make: primary ? primary.make : sanitizeText(body.carMake, 40),
+    car_model: primary ? primary.model : sanitizeText(body.carModel, 40),
+    car_year: primary ? primary.year : Number.isFinite(year) && year > 1900 ? year : null,
+    car_color: primary ? primary.color : sanitizeText(body.carColor, 30),
     car_photos: photos,
     schedule: body.schedule ? sanitizeSchedule(body.schedule as never) : null,
   };
@@ -244,8 +284,15 @@ export async function POST(req: NextRequest) {
    * publique. Les champs `car_*` de `drivers` restent la version d'affichage,
    * volontairement dupliquée et sans plaque.
    */
+  if (fleet) {
+    const fleetError = await saveFleet(g.db, g.user.id, fleet);
+    if (fleetError) {
+      return Response.json({ error: fleetError }, { status: 500 });
+    }
+  }
+
   const plate = sanitizeText(body.carPlate, 16).toUpperCase();
-  if (plate) {
+  if (!fleet && plate) {
     const vehicle = {
       driver_slug: (await currentSlug(g.db, g.user.id)) ?? g.user.id,
       owner_id: g.user.id,
@@ -320,6 +367,125 @@ export async function POST(req: NextRequest) {
     pricePerDay,
     airportFlatRates,
   });
+}
+
+const VEHICLE_COLUMNS =
+  "id, category, make, model, year, color, plate, seats, photos, is_primary, created_at";
+
+interface VehicleRow {
+  id: string;
+  category: VehicleCategory;
+  make: string | null;
+  model: string | null;
+  year: number | null;
+  color: string | null;
+  plate: string | null;
+  seats: number | null;
+  photos: string[] | null;
+  is_primary: boolean | null;
+}
+
+function fromVehicleRow(r: VehicleRow): VehicleInput {
+  return {
+    id: r.id,
+    category: r.category,
+    // « — » est le bouche-trou de l'ancienne écriture (marque vide) : on ne le
+    // renvoie pas dans le champ, où il passerait pour une saisie.
+    make: r.make === "—" ? "" : r.make ?? "",
+    model: r.model === "—" ? "" : r.model ?? "",
+    year: r.year,
+    color: r.color ?? "",
+    plate: r.plate ?? "",
+    seats: r.seats,
+    photos: r.photos ?? [],
+    isPrimary: r.is_primary === true,
+  };
+}
+
+/**
+ * Remplace les véhicules du chauffeur par la liste envoyée.
+ *
+ * ⚠️ Chaque `id` reçu n'est mis à jour que s'il appartient DÉJÀ à ce
+ * chauffeur : un uuid inconnu ou celui d'un autre compte devient une
+ * insertion, jamais l'écrasement du véhicule d'un confrère.
+ *
+ * ⚠️ Ordre imposé par l'index partiel `vehicles_one_primary_idx` (un seul
+ * principal par `driver_slug`) : on retire d'abord le drapeau partout, puis on
+ * écrit le principal en dernier — sinon l'ancien et le nouveau coexistent un
+ * instant et la base refuse l'écriture.
+ *
+ * Pas de transaction possible par PostgREST : en cas d'échec à mi-chemin, la
+ * fiche reste lisible (les champs `car_*` sont déjà écrits) et le chauffeur
+ * est invité à réenregistrer, ce qui rejoue la séquence entière.
+ */
+async function saveFleet(
+  db: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  ownerId: string,
+  fleet: VehicleInput[]
+): Promise<string | null> {
+  const failed = "Votre fiche est enregistrée, mais pas vos véhicules. Réessayez.";
+  const { data: existingRows, error: readError } = await db
+    .from("vehicles")
+    .select("id")
+    .eq("owner_id", ownerId);
+  if (readError) {
+    console.error(`[driver-profile] véhicules illisibles : ${readError.message}`);
+    return failed;
+  }
+  const owned = new Set(((existingRows ?? []) as { id: string }[]).map((r) => r.id));
+  const kept = new Set(
+    fleet.map((v) => v.id).filter((id): id is string => !!id && owned.has(id))
+  );
+  const removed = Array.from(owned).filter((id) => !kept.has(id));
+
+  if (removed.length > 0) {
+    const { error } = await db
+      .from("vehicles")
+      .delete()
+      .eq("owner_id", ownerId)
+      .in("id", removed);
+    if (error) {
+      console.error(`[driver-profile] suppression de véhicule refusée : ${error.message}`);
+      return failed;
+    }
+  }
+  if (kept.size > 0) {
+    const { error } = await db
+      .from("vehicles")
+      .update({ is_primary: false })
+      .eq("owner_id", ownerId);
+    if (error) {
+      console.error(`[driver-profile] véhicule principal non réinitialisé : ${error.message}`);
+      return failed;
+    }
+  }
+
+  const driverSlug = (await currentSlug(db, ownerId)) ?? ownerId;
+  const ordered = [...fleet.filter((v) => !v.isPrimary), ...fleet.filter((v) => v.isPrimary)];
+  for (const v of ordered) {
+    const row = {
+      driver_slug: driverSlug,
+      owner_id: ownerId,
+      category: v.category,
+      make: v.make || "—",
+      model: v.model || "—",
+      year: v.year,
+      color: v.color || null,
+      plate: v.plate || null,
+      seats: v.seats,
+      photos: v.photos,
+      is_primary: v.isPrimary,
+    };
+    const { error } =
+      v.id && kept.has(v.id)
+        ? await db.from("vehicles").update(row).eq("id", v.id).eq("owner_id", ownerId)
+        : await db.from("vehicles").insert(row);
+    if (error) {
+      console.error(`[driver-profile] véhicule non enregistré : ${error.message}`);
+      return failed;
+    }
+  }
+  return null;
 }
 
 /**

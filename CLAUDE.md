@@ -149,6 +149,8 @@ components/                   All client components unless noted
   MapboxMap                   Real Mapbox map (token required)
   LiveMap                     Picks Mapbox vs InteractiveMap based on token
   DriverCard, DriversExplorer, Gallery   ⚠️ Plus de `Reviews` ni de `StarRating` : sans course, aucun avis n'est certifiable (voir § STATUT D'ANNUAIRE).
+  DriverVehicles              Liste des véhicules sur la fiche (composant serveur, principal en tête, jamais de plaque). Remplace `DriverVehicle`.
+  VehicleFleetEditor          Éditeur de flotte de `ProfileEditor` (1 à 5 véhicules, un principal). Voir § Véhicules et tarifs.
   DriverContactCard           Colonne de droite de la fiche chauffeur, en remplacement de `BookingWidget`. Composant SERVEUR. Trois choses : les tarifs tels que le chauffeur les annonce, ses disponibilités s'il en a déclaré, et un lien de mise en relation (WhatsApp Nova). Plus la mention qui dit avec qui le contrat se noue. ⚠️ Aucun sélecteur d'unité, aucun créneau, aucun total client.
   ContactForm                 Professional contact form (nom/prénom, e-mail, téléphone, type de demande, message) with client-side validation + animated success confirmation. Envoi RÉEL depuis le 2026-10-14 : `POST /api/contact` → e-mail à `CONTACT_EMAIL` (reply-to = le visiteur), règles dans `lib/contactMessage.ts`, champ piège, 5/min et 20/h par IP. Le message est **enregistré** dans `contact_messages` puis notifié. ⚠️ La table a été **créée hors du dépôt** par le propriétaire (relue le 2026-10-14) : `name` (prénom + nom), `email`, `subject` (libellé du type), `message`, `handled_at`, `created_at` — `phone` ajoutée ensuite par `2026-10-14-contact-messages.sql` (**appliquée le 2026-10-14**) ; la route garde un repli sans `phone` (`PGRST204`). RLS activée sans policy, insertion anonyme refusée (42501, vérifié). Testé de bout en bout : ligne écrite, e-mail parti ; succès si l'un des deux a réussi, **502** si aucun — jamais un succès simulé. Conservation `CONTACT_RETENTION_MONTHS` = 12 (annoncée sur `/legal/confidentialite`, purgée avec les devis par `POST /api/admin/quotes/purge`). ⚠️ Types sans « Réservation » (statut d'annuaire ; « Demande d'information » à la place), plus de « 24h/24 », et plus d'adresse postale sur la page Contact (retirée le 2026-10-14 à la demande du propriétaire ; l'ancienne adresse Champs-Élysées était fausse). Elle reste sur `/legal/mentions-legales`, où la LCEN l'exige. **Suivi dans la console** (2026-10-14) : section « Messages de contact » de `/admin` (tous les non traités, plus anciens d'abord, + les 30 derniers traités), KPI « Messages non traités ». `QuoteActions kind="contact"` → `PATCH`/`DELETE /api/admin/contact-messages/[messageId]` (trace `contact_message_deleted` sans nom, e-mail ni texte). La console affiche `phone` quand il est renseigné. Textes de la page sans aucun délai promis (« dans les meilleurs délais »).
   TransferEstimate            Recherche « qui dessert ce trajet ? » : aeroport + zone + classe → la LISTE des chauffeurs concernes, chacun avec le tarif qu'IL a annonce, plus un « a partir de » qui est le MINIMUM de ces tarifs (jamais une moyenne, jamais une valeur plateforme ; un 0 est exclu, aucun tarif ⇒ aucun montant). Etat vide qui nomme sa cause et propose une suite. Recoit les chauffeurs en prop depuis la page serveur.
@@ -838,6 +840,21 @@ publique — la table porte nom, e-mail et téléphone de particuliers.
 
 ## Véhicules et tarifs
 
+- **Plusieurs véhicules par chauffeur (2026-11-26)** — `lib/vehicles.ts` (pur,
+  testé, 13) : `MAX_VEHICLES` = 5, `MAX_VEHICLE_PHOTOS` = 8, **exactement un
+  principal** (`withSinglePrimary`). Édité dans `ProfileEditor` par
+  `VehicleFleetEditor` (gamme, marque, modèle, année, couleur, places, plaque,
+  photos — par véhicule). `POST /api/driver/profile` avec `vehicles: [...]`
+  **remplace** la liste (`saveFleet`) : un `id` n'est mis à jour que s'il
+  appartient déjà au compte, sinon c'est une insertion ; le drapeau principal
+  est d'abord retiré partout puis le principal écrit en dernier (index partiel
+  `vehicles_one_primary_idx`). Sans `vehicles` dans le corps (tunnel
+  d'inscription), l'ancien chemin à un véhicule s'applique. `drivers.car_*`
+  reste la **copie d'affichage du principal**, et `drivers.categories` l'**union
+  des gammes** (un chauffeur berline + van paraît sous les deux filtres).
+  Public : `Driver.vehicles` (sans plaque, photos chargées sur la fiche
+  seulement), `DriverVehicles` sur `/drivers/[id]`, « +N » sur `DriverCard`.
+  Aucune migration : la table acceptait déjà plusieurs lignes.
 - Table `vehicles` (bloc 5 du schéma). ⚠️ **Ne pas recréer `driver_profiles`** :
   c'est `drivers`. Les enums `user_role` et `vehicle_category` ainsi que le
   trigger `on_auth_user_created` existent déjà.

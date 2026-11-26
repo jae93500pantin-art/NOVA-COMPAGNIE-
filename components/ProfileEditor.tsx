@@ -14,7 +14,6 @@ import {
   Power,
   FileText,
   ImagePlus,
-  X,
   AlertCircle,
   MessageCircle,
   Lock,
@@ -41,8 +40,21 @@ import {
   optionalRateError,
   rateError,
 } from "@/lib/pricing";
-import { formatPrice } from "@/lib/utils";
 import { whatsappUrl } from "@/lib/whatsapp";
+import { fileToDataUrl } from "@/lib/imageResize";
+import {
+  primaryVehicle,
+  vehicleCategories,
+  vehicleLabel,
+  type VehicleInput,
+} from "@/lib/vehicles";
+import {
+  VehicleFleetEditor,
+  draftFromInput,
+  draftsToPayload,
+  emptyDraft,
+  type VehicleDraft,
+} from "@/components/VehicleFleetEditor";
 import {
   DAY_LABELS_FR,
   DEFAULT_SCHEDULE,
@@ -74,14 +86,6 @@ interface DriverProfileDto {
 
 const EMPTY_FLAT_RATES: Record<AirportRateId, string> = { cdg: "", ory: "", lbg: "" };
 
-const CATEGORIES: VehicleCategory[] = [
-  "Business",
-  "Moto",
-  "Van",
-  "Van Luxury",
-  "Luxury",
-];
-
 export function ProfileEditor() {
   const { user, loading, updateProfile } = useAuth();
   const router = useRouter();
@@ -91,16 +95,14 @@ export function ProfileEditor() {
   const [phone, setPhone] = useState("");
   const [bio, setBio] = useState("");
   const [available, setAvailable] = useState(true);
-  const [category, setCategory] = useState<VehicleCategory>("Business");
   /** Single global opt-in — expanded to the full route list on save. */
   const [transfers, setTransfers] = useState(false);
   // Lecture seule : posé par l administration apres examen de la carte CNAPS.
   const [cnapsVerified, setCnapsVerified] = useState(false);
   const [avatar, setAvatar] = useState("");
-  const [carMake, setCarMake] = useState("");
-  const [carModel, setCarModel] = useState("");
-  const [carYear, setCarYear] = useState("");
-  const [carColor, setCarColor] = useState("");
+  /** Ses véhicules, le principal compris (voir `lib/vehicles.ts`). */
+  const [vehicles, setVehicles] = useState<VehicleDraft[]>(() => [emptyDraft(true)]);
+  const [loadedVehicles, setLoadedVehicles] = useState<VehicleInput[]>([]);
   const [schedule, setSchedule] = useState<WeeklySchedule>(() =>
     cloneSchedule(DEFAULT_SCHEDULE)
   );
@@ -112,7 +114,6 @@ export function ProfileEditor() {
   const [loadedFlatRates, setLoadedFlatRates] = useState<AirportFlatRates>({});
   /** Refus renvoyé par le serveur à l'enregistrement. */
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [photos, setPhotos] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -145,6 +146,7 @@ export function ProfileEditor() {
         if (cancelled) return;
         setDriverProfile((data?.profile as DriverProfileDto) ?? null);
         setLoadedFlatRates((data?.airportFlatRates as AirportFlatRates) ?? {});
+        setLoadedVehicles(Array.isArray(data?.vehicles) ? (data.vehicles as VehicleInput[]) : []);
         setProfileLoaded(true);
       })
       .catch(() => !cancelled && setProfileLoaded(true));
@@ -177,7 +179,6 @@ export function ProfileEditor() {
 
     setBio(p?.bio ?? o.bio ?? "");
     setAvailable(p?.available ?? o.available ?? false);
-    setCategory(category0);
     setTransfers(
       acceptsAirportTransfers({
         transferDestinations: sanitizeTransferDestinationIds(
@@ -204,16 +205,27 @@ export function ProfileEditor() {
       lbg: rateValue(loadedFlatRates.lbg),
     });
     setCnapsVerified(p?.cnaps_verified === true);
-    setCarMake(p?.car_make ?? o.car?.make ?? "");
-    setCarModel(p?.car_model ?? o.car?.model ?? "");
-    setCarYear(String(p?.car_year ?? o.car?.year ?? ""));
-    setCarColor(p?.car_color ?? o.car?.color ?? "");
-    setPhotos(
-      p?.car_photos && p.car_photos.length > 0
-        ? p.car_photos
-        : o.carPhotos ?? []
-    );
-  }, [user, isDriver, profileLoaded, driverProfile, publicSlug, loadedFlatRates]);
+    // Les lignes `vehicles` font foi. Un dossier antérieur à la flotte n'en a
+    // qu'une, ou aucune (plaque jamais saisie) : on repart alors du véhicule
+    // d'affichage de la fiche, qui deviendra une vraie ligne à l'enregistrement.
+    if (loadedVehicles.length > 0) {
+      setVehicles(loadedVehicles.map(draftFromInput));
+    } else {
+      const year = p?.car_year ?? o.car?.year;
+      setVehicles([
+        {
+          ...emptyDraft(true),
+          category: category0,
+          make: p?.car_make ?? o.car?.make ?? "",
+          model: p?.car_model ?? o.car?.model ?? "",
+          year: year ? String(year) : "",
+          color: p?.car_color ?? o.car?.color ?? "",
+          photos:
+            p?.car_photos && p.car_photos.length > 0 ? p.car_photos : o.carPhotos ?? [],
+        },
+      ]);
+    }
+  }, [user, isDriver, profileLoaded, driverProfile, publicSlug, loadedFlatRates, loadedVehicles]);
 
   // ⚠️ Changer de gamme ne touche plus aux tarifs. L'ancien effet les recalait
   // dans la bande de la nouvelle classe : passer de Luxury à Business écrasait
@@ -231,7 +243,7 @@ export function ProfileEditor() {
     e.preventDefault();
     // An out-of-band rate blocks the whole save: a half-saved profile whose
     // price silently reverted is worse than a refusal.
-    if (isDriver && (hourError || dayError || flatError)) {
+    if (isDriver && (hourError || dayError || flatError || vehicleError)) {
       setRateBlocked(true);
       return;
     }
@@ -252,17 +264,13 @@ export function ProfileEditor() {
         body: JSON.stringify({
           bio: bio.trim(),
           available,
-          category,
           acceptsTransfers: transfers,
           pricePerHour: hourValue,
           pricePerDay: dayValue,
           // Vide = « je n'annonce pas de forfait pour cet aéroport ».
           airportFlatRates: flatValues,
-          carMake: carMake.trim(),
-          carModel: carModel.trim(),
-          carYear,
-          carColor: carColor.trim(),
-          carPhotos: photos,
+          // La liste complète : elle remplace celle enregistrée.
+          vehicles: fleetPayload,
           schedule: sanitizeSchedule(schedule),
         }),
       })
@@ -281,7 +289,7 @@ export function ProfileEditor() {
     // Copie locale : repli du mode démo (aucune clé) et de la navigation hors
     // ligne. Elle n'est plus la source de vérité de la fiche publique.
     if (publicSlug) {
-      const year = Number.parseInt(carYear, 10);
+      const main = primaryVehicle(fleetPayload);
       const ok = saveDriverOverrides(publicSlug, {
         bio: bio.trim(),
         available,
@@ -293,19 +301,19 @@ export function ProfileEditor() {
         pricePerDay: clampRate("day", dayValue),
         schedule: sanitizeSchedule(schedule),
         car: {
-          make: carMake.trim(),
-          model: carModel.trim(),
+          make: main?.make ?? "",
+          model: main?.model ?? "",
           // A blank or nonsense year falls back to the original in mergeCar.
-          year: Number.isFinite(year) ? year : 0,
-          color: carColor.trim(),
+          year: main?.year && Number.isFinite(main.year) ? main.year : 0,
+          color: main?.color ?? "",
         },
-        categories: [category],
+        categories: vehicleCategories(fleetPayload),
         // The switch expands to the full route list — that stays the stored
         // shape, so every existing query and filter keeps working untouched.
         transferDestinations: sanitizeTransferDestinationIds(
           transferDestinationsForOptIn(transfers)
         ),
-        carPhotos: photos,
+        carPhotos: main?.photos ?? [],
       });
       if (!ok) {
         setPhotoError(
@@ -325,22 +333,13 @@ export function ProfileEditor() {
     }, 500);
   };
 
-  const MAX_PHOTOS = 8;
-  const onFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    if (!files.length) return;
-    setPhotoError(null);
-    const room = Math.max(0, MAX_PHOTOS - photos.length);
-    try {
-      const urls = await Promise.all(files.slice(0, room).map((f) => fileToDataUrl(f)));
-      setPhotos((p) => [...p, ...urls].slice(0, MAX_PHOTOS));
-    } catch {
-      setPhotoError("Impossible de charger une image.");
-    }
-  };
-  const removePhoto = (i: number) =>
-    setPhotos((p) => p.filter((_, idx) => idx !== i));
+  const fleetPayload = draftsToPayload(vehicles);
+  // Une ligne laissée entièrement vide est ignorée par le serveur ; il en faut
+  // au moins une remplie.
+  const vehicleError = fleetPayload.some((v) => v.make || v.model)
+    ? null
+    : "Renseignez au moins un véhicule (marque et modèle).";
+  const mainVehicle = primaryVehicle(fleetPayload);
 
   /* Rates: identical guard rails for everyone, independent of the class. */
   const hourBounds = boundsFor("hour");
@@ -436,9 +435,13 @@ export function ProfileEditor() {
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Car className="h-4 w-4 text-royal-400" /> Profil chauffeur public
             </h2>
-            <p className="mt-1 text-xs text-white/45">
-              {carMake} {carModel} · {carYear}
-            </p>
+            {mainVehicle && vehicleLabel(mainVehicle) && (
+              <p className="mt-1 text-xs text-white/45">
+                {vehicleLabel(mainVehicle)}
+                {mainVehicle.year ? ` · ${mainVehicle.year}` : ""}
+                {vehicles.length > 1 ? ` · ${vehicles.length} véhicules` : ""}
+              </p>
+            )}
 
             <div className="mt-4 space-y-4">
               <Field label="Photo de profil">
@@ -479,49 +482,9 @@ export function ProfileEditor() {
                 </div>
               </Field>
 
-              <Field label="Mon véhicule">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <input
-                    className="input"
-                    value={carMake}
-                    maxLength={40}
-                    placeholder="Marque (ex : Mercedes-Benz)"
-                    aria-label="Marque"
-                    onChange={(e) => setCarMake(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    value={carModel}
-                    maxLength={40}
-                    placeholder="Modèle (ex : Classe S 580)"
-                    aria-label="Modèle"
-                    onChange={(e) => setCarModel(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    value={carYear}
-                    type="number"
-                    inputMode="numeric"
-                    min={1990}
-                    max={new Date().getFullYear() + 1}
-                    placeholder="Année"
-                    aria-label="Année"
-                    onChange={(e) => setCarYear(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    value={carColor}
-                    maxLength={40}
-                    placeholder="Couleur (ex : Noir Obsidienne)"
-                    aria-label="Couleur"
-                    onChange={(e) => setCarColor(e.target.value)}
-                  />
-                </div>
-                <p className="mt-1.5 text-[11px] text-white/30">
-                  Affiché sur votre profil public. Un champ laissé vide reprend
-                  la valeur d&apos;origine.
-                </p>
-              </Field>
+              {/* Pas dans un <Field> : celui-ci est un <label>, qui ne peut
+                  englober qu'un seul contrôle — ici il y en a des dizaines. */}
+              <VehicleFleetEditor vehicles={vehicles} onChange={setVehicles} />
 
               <Field label="Description">
                 <div className="relative">
@@ -719,25 +682,6 @@ export function ProfileEditor() {
                 )}
               </Field>
 
-              <Field label="Catégorie du véhicule">
-                <div className="flex flex-wrap gap-2">
-                  {CATEGORIES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setCategory(c)}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                        category === c
-                          ? "border-royal-400/50 bg-royal-500/20 text-white"
-                          : "border-white/10 text-white/60 hover:bg-white/5"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-
               <Field label="Transfert aéroport">
                 <button
                   type="button"
@@ -852,52 +796,6 @@ export function ProfileEditor() {
                   plateforme de mise en relation VTC et n'en commercialise
                   aucune.
                 </p>
-              </Field>
-              <Field label="Photos du véhicule">
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {photos.map((p, i) => (
-                    <div
-                      key={i}
-                      className="group relative aspect-video overflow-hidden rounded-xl border border-white/10"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={p}
-                        alt={`Photo ${i + 1}`}
-                        className="h-full w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(i)}
-                        aria-label="Retirer"
-                        className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  {photos.length < MAX_PHOTOS && (
-                    <label className="grid aspect-video cursor-pointer place-items-center rounded-xl border border-dashed border-white/15 text-white/50 transition hover:border-royal-400/50 hover:text-white">
-                      <span className="flex flex-col items-center gap-1 text-[11px]">
-                        <ImagePlus className="h-5 w-5" />
-                        Ajouter
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={onFiles}
-                      />
-                    </label>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] text-white/30">
-                  {photos.length}/{MAX_PHOTOS} photos · redimensionnées automatiquement
-                </p>
-                {photoError && (
-                  <p className="mt-1 text-xs text-red-300">{photoError}</p>
-                )}
               </Field>
 
               {/* Tant qu'un administrateur n'a pas validé le compte, il n'y a
@@ -1029,34 +927,3 @@ function Field({
   );
 }
 
-/**
- * Read a File and return a downscaled JPEG data URL so photos stay small
- * enough for localStorage (demo persistence). Max 1280px, quality 0.72.
- */
-function fileToDataUrl(file: File, maxW = 1280, quality = 0.72): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("read error"));
-    reader.onload = () => {
-      const img = new window.Image();
-      img.onerror = () => reject(new Error("decode error"));
-      img.onload = () => {
-        const scale = Math.min(1, maxW / (img.width || maxW));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}

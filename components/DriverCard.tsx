@@ -103,6 +103,11 @@ export function DriverCard({ driver, index = 0 }: { driver: Driver; index?: numb
                 <span className="truncate">
                   {driver.car.make} {driver.car.model}
                 </span>
+                {(driver.vehicles?.length ?? 0) > 1 && (
+                  <span className="shrink-0 text-white/40">
+                    · +{(driver.vehicles?.length ?? 1) - 1}
+                  </span>
+                )}
               </p>
               {driver.languages.length > 0 && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-white/50">

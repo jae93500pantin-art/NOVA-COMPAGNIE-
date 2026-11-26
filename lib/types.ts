@@ -1,5 +1,6 @@
 import type { WeeklySchedule } from "./schedule";
 import type { AirportFlatRates } from "./transfer";
+import type { PublicVehicle } from "./vehicles";
 
 export type VehicleCategory = "Business" | "Moto" | "Van" | "Van Luxury" | "Luxury";
 
@@ -51,6 +52,14 @@ export interface Driver {
     color: string;
     photos: string[];
   };
+  /**
+   * Tous les véhicules du chauffeur, le principal en tête (`car` en est la
+   * copie d'affichage). Jamais d'immatriculation. Toujours au moins un
+   * élément pour une fiche lue en base : sans ligne `vehicles`, on retombe sur
+   * `car`. ⚠️ Dans la LISTE de l'annuaire, les photos des véhicules
+   * secondaires ne sont pas chargées (poids) : seule la fiche les a.
+   */
+  vehicles?: PublicVehicle[];
   categories: VehicleCategory[];
   /**
    * Transfer destination ids (lib/transfer.ts) the driver ticked in their
