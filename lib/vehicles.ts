@@ -328,7 +328,9 @@ export function vehicleListings<
         model: v.model,
         year: v.year ?? 0,
         color: v.color,
-        photos: v.photos.length > 0 ? v.photos : driver.car.photos,
+        // Les photos de CE véhicule seulement : reprendre celles du principal
+        // montrerait la berline sur l'annonce du van.
+        photos: v.photos,
       },
       // Les tarifs de CE véhicule ; sans grille propre, ceux de la fiche
       // (que `toDriver` lui a déjà recopiés).

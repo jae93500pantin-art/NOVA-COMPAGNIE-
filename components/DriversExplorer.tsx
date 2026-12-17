@@ -151,7 +151,13 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
   const listings = useMemo(
     () =>
       pool.flatMap((d) =>
-        vehicleListings(d).map((l) => ({ ...l.driver, listingKey: `${d.id}-${l.key}` }))
+        vehicleListings(d).map((l) => ({
+          ...l.driver,
+          listingKey: `${d.id}-${l.key}`,
+          // Servie par /api/drivers/[slug]/vehicles/[index]/photo : la liste
+          // est lue sans les photos (data-URLs), trop lourdes pour la page.
+          listingPhoto: `/api/drivers/${encodeURIComponent(d.id)}/vehicles/${l.vehicleIndex ?? 0}/photo`,
+        }))
       ),
     [pool]
   );
@@ -490,7 +496,7 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
             )}
           >
             {filtered.map((d, i) => (
-              <DriverCard key={d.listingKey} driver={d} index={i} />
+              <DriverCard key={d.listingKey} driver={d} index={i} photo={d.listingPhoto} />
             ))}
           </div>
         )}

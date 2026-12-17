@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Languages, BadgeCheck, Clock, Car, ShieldCheck } from "lucide-react";
@@ -9,8 +9,19 @@ import { cn, formatPrice } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { hasVerifiedCnapsCard } from "@/lib/cnaps";
 
-export function DriverCard({ driver, index = 0 }: { driver: Driver; index?: number }) {
+export function DriverCard({
+  driver,
+  index = 0,
+  photo,
+}: {
+  driver: Driver;
+  index?: number;
+  /** Première photo DU VÉHICULE de cette annonce (pas la photo du chauffeur). */
+  photo?: string;
+}) {
   const { t } = useI18n();
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const vehicleName = `${driver.car.make} ${driver.car.model}`.trim();
 
   return (
     <motion.div
@@ -31,7 +42,26 @@ export function DriverCard({ driver, index = 0 }: { driver: Driver; index?: numb
             "opacity-70 grayscale-[0.4] hover:opacity-100 hover:grayscale-0"
         )}
       >
-        {/* Header — driver photo as focal point (no car background) */}
+        {/* 2026-12-17 : l'annonce montre la première photo DU VÉHICULE, plus
+            la photo de profil du chauffeur. Chaque carte est un véhicule
+            (`vehicleListings`), donc chaque carte a sa propre photo. */}
+        <div className="relative aspect-[16/10] overflow-hidden bg-white/[0.03]">
+          {photo && !photoFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={photo}
+              alt={vehicleName || `${driver.firstName} ${driver.lastName}`}
+              loading="lazy"
+              onError={() => setPhotoFailed(true)}
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center">
+              <Car className="h-10 w-10 text-white/15" />
+            </span>
+          )}
+        </div>
+
         <div className="relative overflow-hidden p-5">
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-royal-500/10 via-transparent to-transparent" />
 
@@ -81,16 +111,7 @@ export function DriverCard({ driver, index = 0 }: { driver: Driver; index?: numb
             </span>
           </div>
 
-          <div className="relative mt-5 flex items-center gap-4">
-            <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-white/15 shadow-card">
-              <Image
-                src={driver.avatar}
-                alt={`${driver.firstName} ${driver.lastName}`}
-                fill
-                sizes="96px"
-                className="object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-            </div>
+          <div className="relative mt-4">
             <div className="min-w-0">
               <h3 className="flex items-center gap-1.5 text-base font-semibold text-white">
                 {driver.firstName} {driver.lastName}
