@@ -93,6 +93,8 @@ export function ProfileEditor() {
   // Lecture seule : posé par l administration apres examen de la carte CNAPS.
   const [cnapsVerified, setCnapsVerified] = useState(false);
   const [avatar, setAvatar] = useState("");
+  /** La photo enregistrée en base (`profiles.avatar_url`). */
+  const [savedAvatar, setSavedAvatar] = useState("");
   /** Ses véhicules, le principal compris (voir `lib/vehicles.ts`). */
   const [vehicles, setVehicles] = useState<VehicleDraft[]>(() => [emptyDraft(true)]);
   const [loadedVehicles, setLoadedVehicles] = useState<VehicleInput[]>([]);
@@ -137,6 +139,7 @@ export function ProfileEditor() {
         setDriverProfile((data?.profile as DriverProfileDto) ?? null);
         setLoadedFlatRates((data?.airportFlatRates as AirportFlatRates) ?? {});
         setLoadedVehicles(Array.isArray(data?.vehicles) ? (data.vehicles as VehicleInput[]) : []);
+        setSavedAvatar(typeof data?.avatarUrl === "string" ? data.avatarUrl : "");
         setProfileLoaded(true);
       })
       .catch(() => !cancelled && setProfileLoaded(true));
@@ -264,6 +267,9 @@ export function ProfileEditor() {
           bio: bio.trim(),
           available,
           acceptsTransfers: transfers,
+          // Seulement une photo NOUVELLE (data-URL choisie ici) ; vide = on
+          // garde celle enregistrée.
+          avatar: avatar.startsWith("data:") && avatar !== savedAvatar ? avatar : "",
           // La liste complète, chaque véhicule avec SA grille : elle remplace
           // celle enregistrée, et le serveur en déduit les « à partir de ».
           vehicles: fleetPayload,
@@ -426,7 +432,7 @@ export function ProfileEditor() {
                   <span className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/15">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={avatar || user.avatarUrl || ""}
+                      src={avatar || savedAvatar || user.avatarUrl || ""}
                       alt="Photo de profil"
                       className="h-full w-full object-cover"
                     />

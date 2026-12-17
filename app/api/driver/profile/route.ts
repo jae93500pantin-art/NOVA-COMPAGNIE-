@@ -133,6 +133,17 @@ export async function GET() {
     (flat ?? {}) as { airport_flat_rates?: unknown; airport_flat_rate?: unknown }
   );
 
+  // Photo de profil enregistrée (`profiles.avatar_url`).
+  const { data: avatarRow } = await g.db
+    .from("profiles")
+    .select("avatar_url")
+    .eq("id", g.user.id)
+    .maybeSingle();
+  const avatarUrl =
+    typeof (avatarRow as { avatar_url?: unknown } | null)?.avatar_url === "string"
+      ? ((avatarRow as { avatar_url: string }).avatar_url)
+      : "";
+
   // Ses véhicules, plaque comprise : c'est le propriétaire qui lit.
   const readVehicles = (columns: string) =>
     g.db
@@ -156,6 +167,7 @@ export async function GET() {
     profile: data ?? null,
     vehicles,
     airportFlatRates,
+    avatarUrl,
     status: g.user.status,
   });
 }
@@ -330,6 +342,32 @@ export async function POST(req: NextRequest) {
   if (error) {
     console.error(`[driver-profile] écriture refusée : ${error.message}`);
     return Response.json({ error: "Enregistrement impossible" }, { status: 500 });
+  }
+
+  /**
+   * Photo de profil (2026-12-17). Jusqu'ici elle ne vivait que dans le
+   * navigateur (`driverOverrides`) : en ligne, elle n'apparaissait donc nulle
+   * part ailleurs que sur l'appareil du chauffeur. Elle est désormais écrite
+   * dans `profiles.avatar_url`, que lit l'annuaire.
+   * - data-URL JPEG / PNG / WebP seulement (jamais de SVG, qui exécute du
+   *   script), 400 Ko au plus — le formulaire la réduit à 320 px.
+   * - Absente ou vide : on ne touche pas à la photo enregistrée.
+   */
+  if (typeof body.avatar === "string" && body.avatar !== "") {
+    const ok =
+      /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.avatar) &&
+      body.avatar.length <= 400_000;
+    if (!ok) {
+      return Response.json({ error: "Photo de profil illisible ou trop lourde." }, { status: 400 });
+    }
+    const { error: avatarError } = await g.db
+      .from("profiles")
+      .update({ avatar_url: body.avatar })
+      .eq("id", g.user.id);
+    if (avatarError) {
+      console.error(`[driver-profile] photo non enregistrée : ${avatarError.message}`);
+      return Response.json({ error: "Photo de profil non enregistrée." }, { status: 500 });
+    }
   }
 
   if (birthDate !== null) {
