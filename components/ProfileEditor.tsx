@@ -21,28 +21,20 @@ import {
 import { useAuth } from "@/lib/auth";
 import type { VehicleCategory } from "@/lib/types";
 import {
-  AIRPORT_RATE_IDS,
-  AIRPORT_RATE_LABELS,
   acceptsAirportTransfers,
   transferDestinationsForOptIn,
   sanitizeTransferDestinationIds,
   type AirportFlatRates,
-  type AirportRateId,
 } from "@/lib/transfer";
 import { springSnappy } from "@/lib/motion";
 import {
   getDriverOverrides,
   saveDriverOverrides,
 } from "@/lib/driverOverrides";
-import {
-  boundsFor,
-  clampRate,
-  optionalRateError,
-  rateError,
-} from "@/lib/pricing";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { fileToDataUrl } from "@/lib/imageResize";
 import {
+  minimumRates,
   primaryVehicle,
   vehicleCategories,
   vehicleLabel,
@@ -50,9 +42,11 @@ import {
 } from "@/lib/vehicles";
 import {
   VehicleFleetEditor,
+  AirportRatesEditor,
   draftFromInput,
   draftsToPayload,
   emptyDraft,
+  fleetDraftError,
   type VehicleDraft,
 } from "@/components/VehicleFleetEditor";
 import {
@@ -84,7 +78,6 @@ interface DriverProfileDto {
   schedule: WeeklySchedule | null;
 }
 
-const EMPTY_FLAT_RATES: Record<AirportRateId, string> = { cdg: "", ory: "", lbg: "" };
 
 export function ProfileEditor() {
   const { user, loading, updateProfile } = useAuth();
@@ -106,11 +99,8 @@ export function ProfileEditor() {
   const [schedule, setSchedule] = useState<WeeklySchedule>(() =>
     cloneSchedule(DEFAULT_SCHEDULE)
   );
-  // Rates are typed as text so the field can be emptied while editing.
-  const [hourRate, setHourRate] = useState("");
-  const [dayRate, setDayRate] = useState("");
-  /** Forfaits transfert aéroport, un par aéroport — facultatifs, fixés par le chauffeur. */
-  const [flatRates, setFlatRates] = useState<Record<AirportRateId, string>>(EMPTY_FLAT_RATES);
+  // Les tarifs vivent désormais DANS chaque véhicule (`VehicleDraft`). Les
+  // forfaits de la fiche ne servent plus qu'à préremplir une flotte ancienne.
   const [loadedFlatRates, setLoadedFlatRates] = useState<AirportFlatRates>({});
   /** Refus renvoyé par le serveur à l'enregistrement. */
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -197,24 +187,33 @@ export function ProfileEditor() {
     // Une fiche neuve n'a pas de tarif, et le champ reste VIDE : proposer un
     // chiffre serait un tarif conseillé par la plateforme, donc un prix. Le
     // chauffeur saisit le sien, c'est la condition pour paraître à l'annuaire.
-    setHourRate(rateValue(p?.price_per_hour ?? o.pricePerHour));
-    setDayRate(rateValue(p?.price_per_day ?? o.pricePerDay));
-    setFlatRates({
-      cdg: rateValue(loadedFlatRates.cdg),
-      ory: rateValue(loadedFlatRates.ory),
-      lbg: rateValue(loadedFlatRates.lbg),
-    });
+    // Un véhicule sans grille propre (enregistré avant le 2026-12-17, ou base
+    // sans la migration) reprend les tarifs de la fiche : ce sont ceux que le
+    // chauffeur avait annoncés, pas une valeur de la plateforme.
+    const legacy = {
+      hour: rateValue(p?.price_per_hour ?? o.pricePerHour),
+      day: rateValue(p?.price_per_day ?? o.pricePerDay),
+      airport: {
+        cdg: rateValue(loadedFlatRates.cdg),
+        ory: rateValue(loadedFlatRates.ory),
+        lbg: rateValue(loadedFlatRates.lbg),
+      },
+    };
+    const withLegacyRates = (d: VehicleDraft): VehicleDraft =>
+      d.hour || d.day || d.airport.cdg || d.airport.ory || d.airport.lbg
+        ? d
+        : { ...d, ...legacy, airport: { ...legacy.airport } };
     setCnapsVerified(p?.cnaps_verified === true);
     // Les lignes `vehicles` font foi. Un dossier antérieur à la flotte n'en a
     // qu'une, ou aucune (plaque jamais saisie) : on repart alors du véhicule
     // d'affichage de la fiche, qui deviendra une vraie ligne à l'enregistrement.
     if (loadedVehicles.length > 0) {
-      setVehicles(loadedVehicles.map(draftFromInput));
+      setVehicles(loadedVehicles.map(draftFromInput).map(withLegacyRates));
     } else {
       const year = p?.car_year ?? o.car?.year;
       setVehicles([
         {
-          ...emptyDraft(true),
+          ...withLegacyRates(emptyDraft(true)),
           category: category0,
           make: p?.car_make ?? o.car?.make ?? "",
           model: p?.car_model ?? o.car?.model ?? "",
@@ -243,7 +242,7 @@ export function ProfileEditor() {
     e.preventDefault();
     // An out-of-band rate blocks the whole save: a half-saved profile whose
     // price silently reverted is worse than a refusal.
-    if (isDriver && (hourError || dayError || flatError || vehicleError)) {
+    if (isDriver && (fleetError || vehicleError)) {
       setRateBlocked(true);
       return;
     }
@@ -265,11 +264,8 @@ export function ProfileEditor() {
           bio: bio.trim(),
           available,
           acceptsTransfers: transfers,
-          pricePerHour: hourValue,
-          pricePerDay: dayValue,
-          // Vide = « je n'annonce pas de forfait pour cet aéroport ».
-          airportFlatRates: flatValues,
-          // La liste complète : elle remplace celle enregistrée.
+          // La liste complète, chaque véhicule avec SA grille : elle remplace
+          // celle enregistrée, et le serveur en déduit les « à partir de ».
           vehicles: fleetPayload,
           schedule: sanitizeSchedule(schedule),
         }),
@@ -297,8 +293,8 @@ export function ProfileEditor() {
         // Validé plus haut ; re-borné pour que le stockage ne puisse contenir
         // qu'un tarif lisible. ⚠️ `clampRate` ne remonte plus un 0 à un
         // plancher : un champ vide reste « non communiqué ».
-        pricePerHour: clampRate("hour", hourValue),
-        pricePerDay: clampRate("day", dayValue),
+        pricePerHour: minimumRates(fleetPayload).hour,
+        pricePerDay: minimumRates(fleetPayload).day,
         schedule: sanitizeSchedule(schedule),
         car: {
           make: main?.make ?? "",
@@ -341,28 +337,9 @@ export function ProfileEditor() {
     : "Renseignez au moins un véhicule (marque et modèle).";
   const mainVehicle = primaryVehicle(fleetPayload);
 
-  /* Rates: identical guard rails for everyone, independent of the class. */
-  const hourBounds = boundsFor("hour");
-  const dayBounds = boundsFor("day");
-  const hourValue = Number.parseFloat(hourRate);
-  const dayValue = Number.parseFloat(dayRate);
-  const hourError = rateError("hour", hourValue);
-  const dayError = rateError("day", dayValue);
-  const flatBounds = boundsFor("transfer");
-  const flatValues = Object.fromEntries(
-    AIRPORT_RATE_IDS.map((id) => [
-      id,
-      flatRates[id].trim() === "" ? 0 : Number.parseFloat(flatRates[id]),
-    ])
-  ) as Record<AirportRateId, number>;
-  const flatErrors = Object.fromEntries(
-    AIRPORT_RATE_IDS.map((id) => [id, optionalRateError("transfer", flatValues[id])])
-  ) as Record<AirportRateId, string | null>;
-  // Bloque l'envoi côté formulaire, avant même que le serveur ne refuse.
-  const flatErrorId = AIRPORT_RATE_IDS.find((id) => flatErrors[id]);
-  const flatError = flatErrorId
-    ? `${AIRPORT_RATE_LABELS[flatErrorId]} : ${flatErrors[flatErrorId]}`
-    : null;
+  // Heure + journée obligatoires sur chaque véhicule ; forfaits aéroport
+  // contrôlés seulement si le chauffeur accepte les transferts.
+  const fleetError = fleetDraftError(vehicles, { airport: transfers });
 
   const patchDay = (i: number, patch: Partial<DaySchedule>) =>
     setSchedule((prev) =>
@@ -484,7 +461,11 @@ export function ProfileEditor() {
 
               {/* Pas dans un <Field> : celui-ci est un <label>, qui ne peut
                   englober qu'un seul contrôle — ici il y en a des dizaines. */}
-              <VehicleFleetEditor vehicles={vehicles} onChange={setVehicles} />
+              <VehicleFleetEditor
+                vehicles={vehicles}
+                onChange={setVehicles}
+                showAirport={false}
+              />
 
               <Field label="Description">
                 <div className="relative">
@@ -541,26 +522,11 @@ export function ProfileEditor() {
                   les saisissez.
                 </p>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <RateInput
-                    label="Tarif horaire TTC"
-                    suffix="€ / h"
-                    value={hourRate}
-                    min={hourBounds.min}
-                    max={hourBounds.max}
-                    error={hourError}
-                    onChange={setHourRate}
-                  />
-                  <RateInput
-                    label="Tarif journalier TTC"
-                    suffix="€ / jour"
-                    value={dayRate}
-                    min={dayBounds.min}
-                    max={dayBounds.max}
-                    error={dayError}
-                    onChange={setDayRate}
-                  />
-                </div>
+                <p className="rounded-2xl border border-royal-400/20 bg-royal-500/[0.06] p-3 text-[11px] leading-relaxed text-white/60">
+                  Vos tarifs se saisissent <strong className="text-white/80">véhicule
+                  par véhicule</strong>, dans « Mes véhicules » ci-dessus. Votre
+                  fiche affiche « à partir de » le plus bas d&apos;entre eux.
+                </p>
 
                 {/* ⚠️ Plus de decompte commission / revenu net : la plateforme
                     ne prelevait 15 % que parce qu elle encaissait la course.
@@ -733,38 +699,11 @@ export function ProfileEditor() {
                     aéroport.
                   </p>
                 )}
-                {/* ⚠️ Le forfait est le prix DU CHAUFFEUR. Aucune valeur
-                    proposée par défaut : un chiffre prérempli serait un tarif
-                    conseillé par la plateforme (règle 3 du statut d'annuaire). */}
+                {/* ⚠️ Le forfait est le prix DU CHAUFFEUR, véhicule par
+                    véhicule. Aucune valeur proposée : un chiffre prérempli
+                    serait un tarif conseillé par la plateforme (règle 3). */}
                 {transfers && (
-                  <div className="mt-3">
-                    <p className="mb-2 text-xs font-medium text-white/70">
-                      Forfaits transfert aéroport TTC (facultatifs)
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      {AIRPORT_RATE_IDS.map((id) => (
-                        <RateInput
-                          key={id}
-                          label={AIRPORT_RATE_LABELS[id]}
-                          suffix="€"
-                          value={flatRates[id]}
-                          min={flatBounds.min}
-                          max={flatBounds.max}
-                          error={flatErrors[id]}
-                          onChange={(v) =>
-                            setFlatRates((prev) => ({ ...prev, [id]: v }))
-                          }
-                        />
-                      ))}
-                    </div>
-                    <p className="mt-2 text-[11px] leading-relaxed text-white/40">
-                      Le prix à partir duquel vous effectuez un trajet entre
-                      Paris et chaque aéroport. Il s&apos;affiche
-                      « Transfert dès … € » sur votre fiche et dans la recherche
-                      de transfert. Un aéroport laissé vide affiche votre tarif
-                      horaire.
-                    </p>
-                  </div>
+                  <AirportRatesEditor vehicles={vehicles} onChange={setVehicles} />
                 )}
               </Field>
 
@@ -774,29 +713,25 @@ export function ProfileEditor() {
                   CSI). Ne reste que l'état de la carte, en lecture seule :
                   une qualification personnelle, constatée par notre équipe.
                   Voir lib/cnaps.ts. */}
-              <Field label="Carte professionnelle CNAPS">
-                {cnapsVerified ? (
+              {/* Plus aucun dépôt de pièce (2026-12-17) : le bloc ne reste que
+                  pour une carte vérifiée AVANT, dont le badge est toujours vrai. */}
+              {cnapsVerified && (
+                <Field label="Carte professionnelle CNAPS">
                   <p className="flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.07] px-3 py-2.5 text-xs leading-relaxed text-emerald-200">
-                    <Check className="mt-px h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Carte vérifiée. Un badge de qualification apparaît sur
-                      votre fiche publique.
-                    </span>
+                      <Check className="mt-px h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Carte vérifiée. Un badge de qualification apparaît sur
+                        votre fiche publique.
+                      </span>
+                    </p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-white/30">
+                    Cette carte valorise votre profil. Elle ne donne pas accès à
+                    des prestations de sécurité : Nova Compagnie est une
+                    plateforme de mise en relation VTC et n'en commercialise
+                    aucune.
                   </p>
-                ) : (
-                  <p className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5 text-xs leading-relaxed text-white/45">
-                    Facultative. Déposez-la dans vos pièces justificatives :
-                    une fois vérifiée par notre équipe, elle affiche un badge
-                    de qualification sur votre fiche.
-                  </p>
-                )}
-                <p className="mt-2 text-[11px] leading-relaxed text-white/30">
-                  Cette carte valorise votre profil. Elle ne donne pas accès à
-                  des prestations de sécurité : Nova Compagnie est une
-                  plateforme de mise en relation VTC et n'en commercialise
-                  aucune.
-                </p>
-              </Field>
+                </Field>
+              )}
 
               {/* Tant qu'un administrateur n'a pas validé le compte, il n'y a
                   pas de slug, donc pas de fiche publique : proposer un lien
@@ -819,10 +754,10 @@ export function ProfileEditor() {
           </section>
         )}
 
-        {rateBlocked && (hourError || dayError || flatError) && (
+        {rateBlocked && (fleetError || vehicleError) && (
           <p className="flex items-center gap-1.5 rounded-xl border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-300">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {hourError ?? dayError ?? flatError}
+            {fleetError ?? vehicleError}
           </p>
         )}
 
@@ -856,59 +791,11 @@ export function ProfileEditor() {
   );
 }
 
-/** Rate field with its band as `min`/`max` and an inline error. */
 /** Un tarif stocké, en valeur de champ : 0 ou absent ⇒ champ vide. */
 function rateValue(stored: number | null | undefined): string {
   return stored && stored > 0 ? String(stored) : "";
 }
 
-function RateInput({
-  label,
-  suffix,
-  value,
-  min,
-  max,
-  error,
-  onChange,
-}: {
-  label: string;
-  suffix: string;
-  value: string;
-  min: number;
-  max: number;
-  error: string | null;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs text-white/40">{label}</span>
-      <div className="relative">
-        <input
-          className={`input pr-16 ${error ? "border-red-400/50" : ""}`}
-          type="number"
-          inputMode="numeric"
-          min={min}
-          max={max}
-          step={5}
-          value={value}
-          aria-invalid={!!error}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-white/40">
-          {suffix}
-        </span>
-      </div>
-      {/* Les bornes sont des garde-fous de saisie, pas une fourchette
-          conseillée : elles n'existent que pour arrêter un zéro de trop. */}
-      <span className="mt-1 flex items-center gap-1 text-[11px] text-white/30">
-        {min} – {max} € TTC
-      </span>
-      {error && (
-        <span className="mt-0.5 block text-[11px] text-red-300">{error}</span>
-      )}
-    </label>
-  );
-}
 
 function Field({
   label,

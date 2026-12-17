@@ -16,6 +16,7 @@ import {
   Loader2,
   LogOut,
   Inbox,
+  BadgeCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { whatsappUrl } from "@/lib/whatsapp";
@@ -124,7 +125,7 @@ function ClientSpace() {
   return (
     <div className="space-y-6">
       <Explainer>
-        Nova Compagnie référence des chauffeurs indépendants vérifiés. Vous
+        Nova Compagnie référence des chauffeurs indépendants. Vous
         choisissez le vôtre, puis vous convenez de la prestation et du paiement{" "}
         <strong className="text-white/80">directement avec lui</strong> : la
         plateforme ne prend pas de réservation et n&apos;encaisse pas les
@@ -226,7 +227,7 @@ function DriverSpace({ slug }: { slug: string | null }) {
         </span>
       </button>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         {/* Demandes de devis adressées depuis la fiche publique. Lecture
             seule : le chauffeur chiffre et répond lui-même, hors plateforme. */}
         <Tile
@@ -256,6 +257,14 @@ function DriverSpace({ slug }: { slug: string | null }) {
             text="À compléter puis à valider par notre équipe"
           />
         )}
+        {/* FACULTATIF (2026-12-17) : déposer ses pièces ne conditionne rien,
+            sauf le badge « Pièces vérifiées » sur la fiche. */}
+        <Tile
+          href="/compte/verification"
+          icon={BadgeCheck}
+          title="Badge « Pièces vérifiées »"
+          text="Facultatif — faites vérifier vos pièces"
+        />
       </div>
 
       <a

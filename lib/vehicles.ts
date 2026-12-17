@@ -1,5 +1,28 @@
 import type { VehicleCategory } from "./types";
 import { sanitizeText } from "./validation";
+import { clampRate } from "./pricing";
+import {
+  AIRPORT_RATE_IDS,
+  readAirportFlatRates,
+  transferVehicleForCategories,
+  type AirportFlatRates,
+} from "./transfer";
+
+/**
+ * La grille tarifaire d'UN véhicule (2026-12-17) : tarif horaire, journalier,
+ * et un forfait par aéroport. Fixée par le chauffeur, véhicule par véhicule —
+ * un van peut coûter plus qu'une berline.
+ *
+ * 0 / clé absente = « non communiqué », jamais un prix inventé.
+ * Stockée dans `vehicles.rates` (jsonb : `{hour, day, cdg, ory, lbg}`).
+ */
+export interface VehicleRates {
+  hour: number;
+  day: number;
+  airport: AirportFlatRates;
+}
+
+export const NO_RATES: VehicleRates = { hour: 0, day: 0, airport: {} };
 
 /**
  * Plusieurs véhicules par chauffeur — règles pures, partagées par le
@@ -41,6 +64,7 @@ export interface VehicleInput {
   seats: number | null;
   photos: string[];
   isPrimary: boolean;
+  rates: VehicleRates;
 }
 
 /** Ce que le public voit — jamais la plaque. */
@@ -53,6 +77,7 @@ export interface PublicVehicle {
   seats: number | null;
   photos: string[];
   isPrimary: boolean;
+  rates: VehicleRates;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,6 +135,7 @@ export function sanitizeVehicles(raw: unknown, now = new Date()): VehicleInput[]
             .slice(0, MAX_VEHICLE_PHOTOS)
         : [],
       isPrimary: v.isPrimary === true,
+      rates: readVehicleRates(v.rates),
     });
   }
   // Un id ne peut désigner qu'une ligne : un doublon ferait écrire deux fois
@@ -154,4 +180,114 @@ export function vehicleCategories(list: { category: VehicleCategory; isPrimary: 
 /** Libellé « Mercedes-Benz Classe V » d'un véhicule. */
 export function vehicleLabel(v: { make: string; model: string }): string {
   return `${v.make} ${v.model}`.trim();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Grille tarifaire par véhicule                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `{hour, day, cdg, ory, lbg}` (colonne ou corps de requête) → grille propre.
+ * Re-bornée à la lecture : un montant hors bornes devient « non communiqué »
+ * pour les forfaits (comme `readAirportFlatRates`) et est ramené par
+ * `clampRate` pour l'heure et la journée (comme la fiche chauffeur).
+ * Accepte aussi `{hour, day, airport: {cdg…}}`, la forme du type.
+ */
+export function readVehicleRates(raw: unknown): VehicleRates {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...NO_RATES, airport: {} };
+  const r = raw as Record<string, unknown>;
+  const airportSource =
+    r.airport && typeof r.airport === "object" && !Array.isArray(r.airport) ? r.airport : r;
+  return {
+    hour: clampRate("hour", Number(r.hour ?? 0)),
+    day: clampRate("day", Number(r.day ?? 0)),
+    airport: readAirportFlatRates({ airport_flat_rates: airportSource }),
+  };
+}
+
+/** La forme stockée en base. Aucun forfait = clé absente. */
+export function vehicleRatesToRow(rates: VehicleRates): Record<string, number> {
+  const row: Record<string, number> = {};
+  if (rates.hour > 0) row.hour = rates.hour;
+  if (rates.day > 0) row.day = rates.day;
+  for (const id of AIRPORT_RATE_IDS) {
+    const v = rates.airport[id];
+    if (v && v > 0) row[id] = v;
+  }
+  return row;
+}
+
+/** Le véhicule annonce-t-il au moins un tarif ? */
+export function hasVehicleRates(rates: VehicleRates | undefined): boolean {
+  if (!rates) return false;
+  return (
+    rates.hour > 0 ||
+    rates.day > 0 ||
+    AIRPORT_RATE_IDS.some((id) => (rates.airport[id] ?? 0) > 0)
+  );
+}
+
+function minPositive(values: (number | undefined)[]): number {
+  const ok = values.filter((v): v is number => typeof v === "number" && v > 0);
+  return ok.length > 0 ? Math.min(...ok) : 0;
+}
+
+/**
+ * Les tarifs « à partir de » d'un ensemble de véhicules : le MINIMUM annoncé,
+ * poste par poste. C'est ce qui est recopié sur la fiche chauffeur
+ * (`drivers.price_per_*`, `profiles.airport_flat_rates`) pour que la carte
+ * d'annuaire, les filtres et `isListable` continuent de lire une seule valeur.
+ * ⚠️ Un minimum, jamais une moyenne : c'est un prix que le chauffeur annonce
+ * vraiment, pour l'un de ses véhicules.
+ */
+export function minimumRates(list: { rates?: VehicleRates }[]): VehicleRates {
+  const airport: AirportFlatRates = {};
+  for (const id of AIRPORT_RATE_IDS) {
+    const v = minPositive(list.map((x) => x.rates?.airport[id]));
+    if (v > 0) airport[id] = v;
+  }
+  return {
+    hour: minPositive(list.map((x) => x.rates?.hour)),
+    day: minPositive(list.map((x) => x.rates?.day)),
+    airport,
+  };
+}
+
+/** Tous les véhicules annoncent-ils la même grille ? (sinon la fiche dit « dès »). */
+export function ratesDiffer(list: { rates?: VehicleRates }[]): boolean {
+  const keys = list.map((x) => JSON.stringify(vehicleRatesToRow(x.rates ?? NO_RATES)));
+  return new Set(keys).size > 1;
+}
+
+/**
+ * Un chauffeur vu depuis UNE classe de transfert (berline, van, premium) : ses
+ * tarifs deviennent ceux de ses véhicules de cette classe, et le véhicule
+ * affiché le premier d'entre eux. Sans quoi la recherche « Van » afficherait
+ * le prix de sa berline.
+ *
+ * Aucun véhicule de la classe porteur d'une grille (fiche ancienne) ⇒ le
+ * chauffeur tel quel : ses tarifs de fiche restent les seuls connus.
+ */
+export function driverForTransferClass<
+  T extends {
+    vehicles?: PublicVehicle[];
+    pricePerHour: number;
+    pricePerDay: number;
+    airportFlatRates?: AirportFlatRates;
+    car: { make: string; model: string };
+  }
+>(driver: T, classId: string): T {
+  const inClass = (driver.vehicles ?? []).filter(
+    (v) => transferVehicleForCategories([v.category]) === classId && hasVehicleRates(v.rates)
+  );
+  if (inClass.length === 0) return driver;
+  const min = minimumRates(inClass);
+  const first = primaryFirst(inClass)[0];
+  return {
+    ...driver,
+    pricePerHour: min.hour,
+    pricePerDay: min.day,
+    airportFlatRates: min.airport,
+    car: { ...driver.car, make: first.make, model: first.model },
+  };
 }

@@ -14,7 +14,14 @@ import {
   sanitizeTransferDestinationIds,
 } from "@/lib/transfer";
 import type { Driver, VehicleCategory } from "@/lib/types";
-import { primaryFirst, withSinglePrimary, type PublicVehicle } from "@/lib/vehicles";
+import {
+  NO_RATES,
+  hasVehicleRates,
+  primaryFirst,
+  readVehicleRates,
+  withSinglePrimary,
+  type PublicVehicle,
+} from "@/lib/vehicles";
 
 /**
  * L'annuaire des chauffeurs, lu en base.
@@ -396,11 +403,17 @@ async function readFleets(
   const columns = `owner_id, category, make, model, year, color, seats, is_primary${
     withPhotos ? ", photos" : ""
   }`;
-  const { data, error } = await client
-    .from("vehicles")
-    .select(columns)
-    .in("owner_id", ids)
-    .order("created_at", { ascending: true });
+  const read = (cols: string) =>
+    client
+      .from("vehicles")
+      .select(cols)
+      .in("owner_id", ids)
+      .order("created_at", { ascending: true });
+  // La grille par véhicule (`rates`) arrive avec la migration du 2026-12-17 :
+  // avant elle, la colonne manque (42703) et chaque véhicule reprend les
+  // tarifs de la fiche (voir `toDriver`).
+  let { data, error } = await read(`${columns}, rates`);
+  if (error?.code === "42703") ({ data, error } = await read(columns));
   if (error) {
     console.error(`[annuaire] véhicules illisibles : ${error.message}`);
     return fleets;
@@ -415,6 +428,7 @@ async function readFleets(
     seats: number | null;
     is_primary: boolean | null;
     photos?: string[] | null;
+    rates?: unknown;
   }[]) {
     if (!CATEGORIES.includes(r.category as VehicleCategory)) continue;
     const list = fleets.get(r.owner_id) ?? [];
@@ -427,6 +441,7 @@ async function readFleets(
       seats: r.seats,
       photos: r.photos ?? [],
       isPrimary: r.is_primary === true,
+      rates: readVehicleRates(r.rates),
     });
     fleets.set(r.owner_id, list);
   }
@@ -479,6 +494,7 @@ function toDriver(
             seats: null,
             photos: car.photos,
             isPrimary: true,
+            rates: NO_RATES,
           },
         ]
       : [];
@@ -488,6 +504,18 @@ function toDriver(
     new Set([...(row.categories ?? []), ...vehicles.map((v) => v.category)])
   ).filter((c): c is VehicleCategory => CATEGORIES.includes(c as VehicleCategory));
   const category = categories[0];
+
+  // Les tarifs de la FICHE (minimum de ses véhicules, recopié à
+  // l'enregistrement). Un véhicule sans grille propre — dossier antérieur au
+  // 2026-12-17, migration pas encore passée — les reprend : ce sont les seuls
+  // que le chauffeur ait annoncés.
+  const pricePerHour = clampRate("hour", num(row.price_per_hour, 0));
+  const pricePerDay = clampRate("day", num(row.price_per_day, 0));
+  const airportFlatRates = readAirportFlatRates(profile);
+  const fallbackRates = { hour: pricePerHour, day: pricePerDay, airport: airportFlatRates };
+  const pricedVehicles = vehicles.map((v) =>
+    hasVehicleRates(v.rates) ? v : { ...v, rates: fallbackRates }
+  );
 
   return {
     id: row.slug as string,
@@ -499,7 +527,7 @@ function toDriver(
     languages: row.languages ?? [],
     experienceYears: row.experience_years ?? 0,
     car,
-    vehicles,
+    vehicles: pricedVehicles,
     categories,
     transferDestinations: sanitizeTransferDestinationIds(
       row.transfer_destinations
@@ -514,10 +542,10 @@ function toDriver(
     // fait remplir au chauffeur : cette valeur-là n'a été déclarée par
     // personne, elle est écartée (même piège que `drivers.rating` à 5.0).
     responseTime: declaredResponseTime(row.response_time),
-    pricePerHour: clampRate("hour", num(row.price_per_hour, 0)),
-    pricePerDay: clampRate("day", num(row.price_per_day, 0)),
+    pricePerHour,
+    pricePerDay,
     pricePerKm: num(row.price_per_km, 0),
-    airportFlatRates: readAirportFlatRates(profile),
+    airportFlatRates,
     bio: row.bio ?? "",
     badges: row.badges ?? [],
     // L'annuaire en base porte de vraies coordonnées ; les offsets de la carte

@@ -1,5 +1,6 @@
 "use client";
 
+import { driverForTransferClass } from "@/lib/vehicles";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
@@ -95,7 +96,12 @@ export function TransferEstimate({ drivers = [] }: { drivers?: Driver[] }) {
    * listés ne peuvent pas se contredire.
    */
   const matching = useMemo(
-    () => driversForTransferVehicle(servingDestination, vehicle),
+    () =>
+      // Chaque chauffeur vu depuis la classe choisie : le prix et le véhicule
+      // affichés sont ceux de SES véhicules de cette classe.
+      driversForTransferVehicle(servingDestination, vehicle).map((d) =>
+        driverForTransferClass(d, vehicle)
+      ),
     [servingDestination, vehicle]
   );
 

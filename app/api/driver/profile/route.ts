@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getServerUser } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { isSupabaseAdminConfigured } from "@/lib/config";
-import { clampRate } from "@/lib/pricing";
+import { clampRate, optionalRateError } from "@/lib/pricing";
 import { sanitizeSchedule } from "@/lib/schedule";
 import {
   parseAirportFlatRatesInput,
@@ -11,12 +11,21 @@ import {
   transferDestinationsForOptIn,
 } from "@/lib/transfer";
 import { sanitizeText, rateLimit } from "@/lib/validation";
-import { isValidSiren } from "@/lib/siren";
+import {
+  ageFromBirthDate,
+  cleanName,
+  isValidBirthDate,
+  isValidName,
+} from "@/lib/driverIdentity";
 import type { VehicleCategory } from "@/lib/types";
 import {
+  hasVehicleRates,
+  minimumRates,
   primaryVehicle,
+  readVehicleRates,
   sanitizeVehicles,
   vehicleCategories,
+  vehicleRatesToRow,
   type VehicleInput,
 } from "@/lib/vehicles";
 
@@ -125,12 +134,19 @@ export async function GET() {
   );
 
   // Ses véhicules, plaque comprise : c'est le propriétaire qui lit.
-  const { data: vehicleRows } = await g.db
-    .from("vehicles")
-    .select(VEHICLE_COLUMNS)
-    .eq("owner_id", g.user.id)
-    .order("is_primary", { ascending: false })
-    .order("created_at", { ascending: true });
+  const readVehicles = (columns: string) =>
+    g.db
+      .from("vehicles")
+      .select(columns)
+      .eq("owner_id", g.user.id)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: true });
+  let vehicleRes = await readVehicles(VEHICLE_COLUMNS_WITH_RATES);
+  // Avant la migration du 2026-12-17, `rates` n'existe pas (42703).
+  if (vehicleRes.error && isMissingColumn(vehicleRes.error)) {
+    vehicleRes = await readVehicles(VEHICLE_COLUMNS);
+  }
+  const vehicleRows = vehicleRes.data;
   const vehicles = ((vehicleRows ?? []) as unknown as VehicleRow[]).map(fromVehicleRow);
 
   // Pas encore de fiche : on renvoie `null` plutôt qu'un 404. L'absence de
@@ -170,7 +186,21 @@ export async function POST(req: NextRequest) {
    *  - les champs `car*` / `category` d'un seul véhicule (tunnel
    *    d'inscription), qui ne touchent qu'au véhicule principal.
    */
+  // Grille de chaque véhicule : un montant hors bornes est REFUSÉ en nommant
+  // le véhicule, jamais ramené en silence (le chauffeur ne saurait pas que
+  // son prix a changé).
+  if (Array.isArray(body.vehicles)) {
+    const rateProblem = fleetRatesError(body.vehicles);
+    if (rateProblem) return Response.json({ error: rateProblem }, { status: 400 });
+  }
   const fleet = Array.isArray(body.vehicles) ? sanitizeVehicles(body.vehicles) : null;
+  /**
+   * Tarifs de la FICHE = le minimum annoncé sur ses véhicules (« à partir
+   * de »). La carte d'annuaire, les filtres et `isListable` lisent toujours
+   * ces colonnes. Une flotte sans aucune grille (client ancien) garde les
+   * tarifs envoyés au niveau de la fiche.
+   */
+  const fleetRates = fleet && fleet.some((v) => hasVehicleRates(v.rates)) ? minimumRates(fleet) : null;
   if (fleet && fleet.length === 0) {
     return Response.json(
       { error: "Renseignez au moins un véhicule (marque et modèle)." },
@@ -187,8 +217,8 @@ export async function POST(req: NextRequest) {
 
   // Les tarifs sont ramenés dans la bande de la gamme : c'est le dernier mot
   // du serveur, quoi qu'ait envoyé le formulaire.
-  const pricePerHour = clampRate("hour", Number(body.pricePerHour));
-  const pricePerDay = clampRate("day", Number(body.pricePerDay));
+  const pricePerHour = fleetRates ? fleetRates.hour : clampRate("hour", Number(body.pricePerHour));
+  const pricePerDay = fleetRates ? fleetRates.day : clampRate("day", Number(body.pricePerDay));
 
   /**
    * Forfaits transfert aéroport, un par aéroport (CDG, Orly, Le Bourget) :
@@ -203,7 +233,11 @@ export async function POST(req: NextRequest) {
   if (parsedFlat?.error) {
     return Response.json({ error: parsedFlat.error }, { status: 400 });
   }
-  const airportFlatRates = parsedFlat ? parsedFlat.rates : null;
+  const airportFlatRates = fleetRates
+    ? fleetRates.airport
+    : parsedFlat
+    ? parsedFlat.rates
+    : null;
 
   const photos = primary
     ? primary.photos
@@ -215,17 +249,37 @@ export async function POST(req: NextRequest) {
 
   const year = Number.parseInt(String(body.carYear ?? ""), 10);
 
+  /**
+   * Identité déclarée à l'étape 1 du tunnel : nom, prénom, date de naissance.
+   * Absente du corps (édition du profil) ⇒ rien n'est touché. Présente ⇒
+   * validée ici, la règle du formulaire n'étant qu'une commodité.
+   */
+  const hasIdentity = Object.prototype.hasOwnProperty.call(body, "birthDate");
+  let birthDate: string | null = null;
+  if (hasIdentity) {
+    if (!isValidName(body.firstName) || !isValidName(body.lastName)) {
+      return Response.json({ error: "Renseignez votre nom et votre prénom." }, { status: 400 });
+    }
+    if (!isValidBirthDate(body.birthDate)) {
+      return Response.json(
+        { error: "Date de naissance invalide : vous devez avoir au moins 18 ans." },
+        { status: 400 }
+      );
+    }
+    birthDate = String(body.birthDate).trim();
+  }
+
   const row = {
     id: g.user.id,
     // Paris uniquement pour l'instant (voir § Mock data dans CLAUDE.md).
     city_id: "paris",
-    licence_number: sanitizeText(body.licenceNumber, 40) || null,
-    vtc_card_number: sanitizeText(body.vtcCardNumber, 40) || null,
-    // Chiffres nus, et seulement si la clé de contrôle passe : un SIREN
-    // fantaisiste finirait imprimé sur le bon de réservation présenté au
-    // contrôle. Un numéro refusé laisse la colonne nulle plutôt que d'y écrire
-    // une valeur invalide — le bon dira alors franchement ce qui lui manque.
-    siret: siretOrNull(body.siret),
+    // ⚠️ `licence_number` / `vtc_card_number` / `siret` ne sont plus écrits
+    // (2026-12-17) : ces numéros se constatent sur les pièces de l'étape 3.
+    // Les omettre du corps laisse intacts ceux des dossiers anciens.
+    //
+    // L'âge dérive de la date de naissance, seulement quand elle est envoyée
+    // (tunnel d'inscription) : l'édition du profil ne le touche pas.
+    ...(birthDate !== null ? { age: ageFromBirthDate(birthDate) } : {}),
     // ⚠️ Aucune déclaration de prestation n'est acceptée ici. Les colonnes
     // `is_vtc` / `is_security` ont été retirées : la plateforme ne
     // commercialise qu'une seule prestation, la course VTC. Rouvrir cette
@@ -278,6 +332,27 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Enregistrement impossible" }, { status: 500 });
   }
 
+  if (birthDate !== null) {
+    // Le nom vit sur `profiles` (annuaire, console, e-mails le lisent là).
+    const { error: nameError } = await g.db
+      .from("profiles")
+      .update({ first_name: cleanName(body.firstName), last_name: cleanName(body.lastName) })
+      .eq("id", g.user.id);
+    if (nameError) {
+      console.error(`[driver-profile] nom non enregistré : ${nameError.message}`);
+      return Response.json({ error: "Enregistrement impossible" }, { status: 500 });
+    }
+    // La date exacte, pour la console. ⚠️ Colonne posée par la migration
+    // 2026-12-17 : tant qu'elle manque, l'âge (écrit plus haut) suffit.
+    const { error: yearError } = await g.db
+      .from("drivers")
+      .update({ birth_date: birthDate })
+      .eq("id", g.user.id);
+    if (yearError && !isMissingColumn(yearError)) {
+      console.error(`[driver-profile] date de naissance non enregistrée : ${yearError.message}`);
+    }
+  }
+
   /**
    * L'immatriculation vit dans `vehicles`, pas sur la fiche d'annuaire : c'est
    * une donnée personnelle indirecte, et cette table n'est pas en lecture
@@ -291,9 +366,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // L'immatriculation n'est plus demandée par le tunnel (2026-12-17) : le
+  // véhicule s'enregistre dès qu'il a une marque. Une plaque déjà connue n'est
+  // pas effacée par un envoi qui n'en porte pas.
   const plate = sanitizeText(body.carPlate, 16).toUpperCase();
-  if (!fleet && plate) {
+  if (!fleet && (plate || row.car_make)) {
     const vehicle = {
+      ...(plate ? { plate } : {}),
       driver_slug: (await currentSlug(g.db, g.user.id)) ?? g.user.id,
       owner_id: g.user.id,
       category,
@@ -301,7 +380,6 @@ export async function POST(req: NextRequest) {
       model: row.car_model || "—",
       year: row.car_year,
       color: row.car_color || null,
-      plate,
       is_primary: true,
     };
 
@@ -371,6 +449,8 @@ export async function POST(req: NextRequest) {
 
 const VEHICLE_COLUMNS =
   "id, category, make, model, year, color, plate, seats, photos, is_primary, created_at";
+/** Avec la grille tarifaire — repli sur `VEHICLE_COLUMNS` avant la migration. */
+const VEHICLE_COLUMNS_WITH_RATES = `${VEHICLE_COLUMNS}, rates`;
 
 interface VehicleRow {
   id: string;
@@ -383,6 +463,7 @@ interface VehicleRow {
   seats: number | null;
   photos: string[] | null;
   is_primary: boolean | null;
+  rates?: unknown;
 }
 
 function fromVehicleRow(r: VehicleRow): VehicleInput {
@@ -399,7 +480,27 @@ function fromVehicleRow(r: VehicleRow): VehicleInput {
     seats: r.seats,
     photos: r.photos ?? [],
     isPrimary: r.is_primary === true,
+    rates: readVehicleRates(r.rates),
   };
+}
+
+/**
+ * Message d'erreur pour le premier montant hors bornes d'une flotte envoyée,
+ * ou `null`. Vide ou 0 = non communiqué, accepté.
+ */
+function fleetRatesError(raw: unknown[]): string | null {
+  for (let i = 0; i < raw.length; i++) {
+    const r = (raw[i] as { rates?: Record<string, unknown> } | null)?.rates;
+    if (!r || typeof r !== "object") continue;
+    const who = raw.length > 1 ? `Véhicule ${i + 1} — ` : "";
+    const hour = optionalRateError("hour", Number(r.hour ?? 0));
+    if (hour) return `${who}${hour}`;
+    const day = optionalRateError("day", Number(r.day ?? 0));
+    if (day) return `${who}${day}`;
+    const airport = parseAirportFlatRatesInput(r.airport ?? r).error;
+    if (airport) return `${who}${airport}`;
+  }
+  return null;
 }
 
 /**
@@ -461,6 +562,7 @@ async function saveFleet(
   }
 
   const driverSlug = (await currentSlug(db, ownerId)) ?? ownerId;
+  let ratesColumn = true;
   const ordered = [...fleet.filter((v) => !v.isPrimary), ...fleet.filter((v) => v.isPrimary)];
   for (const v of ordered) {
     const row = {
@@ -475,11 +577,21 @@ async function saveFleet(
       seats: v.seats,
       photos: v.photos,
       is_primary: v.isPrimary,
+      ...(ratesColumn ? { rates: vehicleRatesToRow(v.rates) } : {}),
     };
-    const { error } =
+    const write = (r: typeof row) =>
       v.id && kept.has(v.id)
-        ? await db.from("vehicles").update(row).eq("id", v.id).eq("owner_id", ownerId)
-        : await db.from("vehicles").insert(row);
+        ? db.from("vehicles").update(r).eq("id", v.id).eq("owner_id", ownerId)
+        : db.from("vehicles").insert(r);
+    let { error } = await write(row);
+    // ⚠️ Colonne `rates` posée par la migration du 2026-12-17. Avant elle, le
+    // véhicule s'enregistre sans sa grille : les minimums restent écrits sur
+    // la fiche, donc rien n'est publié sans tarif.
+    if (error && ratesColumn && isMissingColumn(error)) {
+      ratesColumn = false;
+      const { rates: _omit, ...withoutRates } = row as typeof row & { rates?: unknown };
+      ({ error } = await write(withoutRates as typeof row));
+    }
     if (error) {
       console.error(`[driver-profile] véhicule non enregistré : ${error.message}`);
       return failed;
@@ -495,18 +607,6 @@ async function saveFleet(
  */
 function isMissingColumn(error: { code?: string } | null): boolean {
   return error?.code === "42703" || error?.code === "PGRST204";
-}
-
-/**
- * SIREN/SIRET normalisé, ou `null`.
- *
- * Le formulaire vérifie déjà la clé de contrôle, mais il est une commodité :
- * la règle qui compte est celle-ci, la seule que l'on ne peut pas contourner
- * avec un `fetch`.
- */
-function siretOrNull(raw: unknown): string | null {
-  const digits = sanitizeText(raw, 20).replace(/\s/g, "");
-  return isValidSiren(digits) ? digits : null;
 }
 
 /**

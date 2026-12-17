@@ -1,21 +1,16 @@
 import { MessageCircle, Mail, CalendarClock, Info } from "lucide-react";
 import type { Driver } from "@/lib/types";
 import { formatPrice } from "@/lib/utils";
+import { ratesDiffer } from "@/lib/vehicles";
 import { whatsappUrl, WHATSAPP_DISPLAY } from "@/lib/whatsapp";
 import { DAY_LABELS_FR } from "@/lib/schedule";
 import {
   AIRPORT_RATE_IDS,
   acceptsAirportTransfers,
   airportFlatRateFor,
-  type AirportRateId,
+  AIRPORT_SHORT_LABELS,
 } from "@/lib/transfer";
 
-/** Libellés courts : la colonne de droite est étroite. */
-const AIRPORT_SHORT_LABELS: Record<AirportRateId, string> = {
-  cdg: "Roissy CDG",
-  ory: "Orly",
-  lbg: "Le Bourget",
-};
 
 /**
  * Bloc de contact d'une fiche chauffeur. Remplace `BookingWidget`.
@@ -44,6 +39,9 @@ const AIRPORT_SHORT_LABELS: Record<AirportRateId, string> = {
  */
 export function DriverContactCard({ driver }: { driver: Driver }) {
   const name = `${driver.firstName} ${driver.lastName}`.trim();
+  // Plusieurs véhicules à des prix différents : les montants affichés sont le
+  // plus bas d’entre eux, d’où « dès ». Le détail est sous chaque véhicule.
+  const from = ratesDiffer(driver.vehicles ?? []);
   // ⚠️ Un planning « tous les jours, 00:00–23:59 » EST le défaut d'un chauffeur
   // qui n'a rien renseigné (`DEFAULT_SCHEDULE`). L'afficher comme une
   // disponibilité déclarée serait une information inventée, alors qu'elle n'est
@@ -68,6 +66,7 @@ export function DriverContactCard({ driver }: { driver: Driver }) {
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-white/60">À l&apos;heure</span>
               <span className="text-xl font-semibold text-white">
+                {from && <span className="text-sm font-normal text-white/40">dès </span>}
                 {formatPrice(driver.pricePerHour)}
                 <span className="text-sm font-normal text-white/40"> / h</span>
               </span>
@@ -77,6 +76,7 @@ export function DriverContactCard({ driver }: { driver: Driver }) {
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-white/60">À la journée</span>
               <span className="text-xl font-semibold text-white">
+                {from && <span className="text-sm font-normal text-white/40">dès </span>}
                 {formatPrice(driver.pricePerDay)}
                 <span className="text-sm font-normal text-white/40"> / jour</span>
               </span>

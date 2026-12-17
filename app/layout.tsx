@@ -13,7 +13,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Nova Compagnie — Chauffeurs privés d'exception",
   description:
-    "La plateforme premium qui connecte voyageurs exigeants et chauffeurs privés vérifiés à Paris.",
+    "La plateforme premium qui connecte voyageurs exigeants et chauffeurs privés indépendants à Paris.",
   keywords: [
     "chauffeur privé",
     "VTC premium",

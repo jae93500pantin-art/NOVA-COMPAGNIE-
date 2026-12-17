@@ -208,7 +208,12 @@ export function driverHasTransferVehicle(
   vehicleId: string | null | undefined
 ): boolean {
   if (!vehicleId || !getVehicle(vehicleId)) return true; // no filter
-  return transferVehicleForCategories(driver.categories) === vehicleId;
+  // Une gamme à la fois (2026-12-17) : un chauffeur qui a une berline ET un
+  // van paraît dans les deux classes, chacune avec le prix de ce véhicule-là
+  // (`driverForTransferClass`). Sans gamme, le classement par défaut.
+  const list = driver.categories ?? [];
+  if (list.length === 0) return transferVehicleForCategories(list) === vehicleId;
+  return list.some((c) => transferVehicleForCategories([c]) === vehicleId);
 }
 
 /** Drivers of exactly this class (everyone when unfiltered). */
@@ -251,6 +256,13 @@ export const AIRPORT_RATE_LABELS: Record<AirportRateId, string> = {
 
 /** Forfaits annoncés par aéroport. Absent ou 0 = pas de forfait annoncé. */
 export type AirportFlatRates = Partial<Record<AirportRateId, number>>;
+
+/** Libellés courts, pour une ligne de tarif (« Transfert Orly »). */
+export const AIRPORT_SHORT_LABELS: Record<AirportRateId, string> = {
+  cdg: "Roissy CDG",
+  ory: "Orly",
+  lbg: "Le Bourget",
+};
 
 const isPositive = (n: number | undefined): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0;

@@ -382,6 +382,30 @@ Pour le réactiver un jour : recréer un bouton appelant
 
 ## ⚠️ Vérification des pièces avant validation d'un chauffeur
 
+> ### ⛔ 2026-12-17 — LA VÉRIFICATION DES PIÈCES EST FACULTATIVE
+>
+> **Décision du propriétaire, risque juridique explicitement assumé** après
+> rappel de l’art. L3141-2 du Code des transports.
+> - L’inscription (`/compte/onboarding`) ne demande **aucune** pièce : elle
+>   s’arrête aux photos des véhicules.
+> - Un chauffeur qui le **souhaite** dépose ses pièces depuis son espace :
+>   tuile « Badge « Pièces vérifiées » » → `/compte/verification`
+>   (`DriverVerification`, même route `/api/driver/documents`). Quand un
+>   admin a coché « Conforme » sur les 5 pièces obligatoires, la fiche porte
+>   le badge **« Pièces vérifiées »** (ex-« Habilitations vérifiées »,
+>   `drivers.docsVerified`). Rien d’autre n’en dépend.
+> - Console : la liste « Chauffeurs référencés » affiche « N pièces à
+>   contrôler » (pièces `pending` d’un chauffeur validé) → fiche admin, où
+>   les cases restent cochables après validation.
+> - ⚠️ La **validation** d’un chauffeur sans pièces passe toujours par la
+>   **dérogation écrite** (le chemin normal exige les 5 pièces).
+> - **Textes publics réécrits** (accueil, annuaire, transfert, fiche, CGU §6,
+>   métadonnées, e-mail de bienvenue) : la vérification est présentée comme
+>   **facultative**, signalée par le badge. ⚠️ Ne jamais promettre un contrôle
+>   pour tous : seules les fiches badgées ont été contrôlées.
+>
+> Le reste de cette section décrit le dispositif tel qu’il fonctionnait.
+
 **La page publique affiche « habilitations vérifiées ».** Jusqu'au 2026-09-29
 c'était faux : `/admin` offrait un bouton « Valider » sans qu'aucun écran ne
 permette de **regarder** le permis, la carte VTC ou l'assurance. Un badge de
@@ -840,10 +864,26 @@ publique — la table porte nom, e-mail et téléphone de particuliers.
 
 ## Véhicules et tarifs
 
+- **Grille tarifaire PAR VÉHICULE (2026-12-17)** — chaque véhicule porte
+  `rates` : tarif horaire, journalier (obligatoires) et un forfait par aéroport
+  (facultatifs, affichés si le chauffeur accepte les transferts). Colonne
+  `vehicles.rates` (jsonb `{hour, day, cdg, ory, lbg}`), migration
+  `2026-12-17-tarifs-par-vehicule.sql` **à lancer** ; avant elle, les véhicules
+  s’enregistrent sans grille (repli `PGRST204` / `42703`). Saisie dans
+  `VehicleFleetEditor` (`fleetDraftError`), refus 400 nommant le véhicule
+  (`fleetRatesError`). ⚠️ `drivers.price_per_*` et
+  `profiles.airport_flat_rates` sont désormais les **minimums** de la flotte
+  (`minimumRates`), recopiés à l’enregistrement : carte d’annuaire, filtres
+  et `isListable` les lisent sans changement. Un véhicule sans grille reprend
+  ces tarifs de fiche (`toDriver`). Fiche : grille sous chaque véhicule
+  (`DriverVehicles`), « dès » dans `DriverContactCard` si les grilles
+  diffèrent (`ratesDiffer`). Transfert : un chauffeur paraît dans **chaque**
+  classe qu’il conduit (plus seulement la plus haute), au prix de ses véhicules
+  de cette classe (`driverForTransferClass`). Tests : `vehicleRates.test.ts`.
 - **Plusieurs véhicules par chauffeur (2026-11-26)** — `lib/vehicles.ts` (pur,
   testé, 13) : `MAX_VEHICLES` = 5, `MAX_VEHICLE_PHOTOS` = 8, **exactement un
   principal** (`withSinglePrimary`). Édité dans `ProfileEditor` par
-  `VehicleFleetEditor` (gamme, marque, modèle, année, couleur, places, plaque,
+  `VehicleFleetEditor` (gamme, marque, modèle, année, couleur, places,
   photos — par véhicule). `POST /api/driver/profile` avec `vehicles: [...]`
   **remplace** la liste (`saveFleet`) : un `id` n'est mis à jour que s'il
   appartient déjà au compte, sinon c'est une insertion ; le drapeau principal
@@ -1364,8 +1404,13 @@ de la base.
 - Sans clé de service, l'annuaire est vide plutôt qu'en erreur.
 
 **Le parcours d'un chauffeur** : inscription (`role=driver`, `status=pending`)
-→ **tunnel d'onboarding `/compte/onboarding`** en trois étapes (profil + permis
-+ carte VTC · véhicule + immatriculation · pièces justificatives) → un admin
+→ **tunnel d'onboarding `/compte/onboarding`** en trois étapes (nom, prénom,
+date de naissance · un à cinq véhicules via `VehicleFleetEditor section="details"`, sans immatriculation · photos des véhicules (`section="photos"`, envoyées avec la flotte au clic sur « Transmettre ») + pièces justificatives).
+⚠️ Depuis le 2026-12-17, permis, carte VTC et SIREN **ne se saisissent plus**
+(`lib/driverIdentity.ts`) : ils se lisent sur les pièces de l'étape 3. Les
+colonnes restent pour les anciens dossiers. `drivers.birth_date` vient de
+`2026-12-17-date-de-naissance.sql` (**à lancer** ; avant elle, seul `age` est
+écrit) → un admin
 valide dans `/admin` → `approve_driver()` crée la ligne d'annuaire, attribue le
 slug et pose `profiles.driver_slug`, **dans une seule transaction**.
 

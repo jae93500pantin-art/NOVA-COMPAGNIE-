@@ -431,8 +431,8 @@ export function welcomeEmail(d: {
       heading: `Bienvenue ${d.firstName}`,
       intro: driver
         ? [
-            "Votre compte chauffeur est créé. Pour apparaître dans l'annuaire, complétez votre dossier : profil, véhicule et pièces justificatives.",
-            "Notre équipe vérifie chaque pièce avant de publier votre fiche. Vous recevrez un e-mail dès la validation.",
+            "Votre compte chauffeur est créé. Pour apparaître dans l'annuaire, complétez votre inscription : profil, véhicules et tarifs, photos.",
+            "Notre équipe valide chaque inscription avant de publier la fiche. Vous recevrez un e-mail dès la validation.",
           ]
         : [
             "Votre compte Nova Compagnie est ouvert. Parcourez l'annuaire, comparez les tarifs annoncés par chaque chauffeur et contactez celui que vous choisissez.",
@@ -440,9 +440,9 @@ export function welcomeEmail(d: {
           ],
       rows: driver
         ? [
-            { label: "Étape 1", value: "Profil et permis" },
-            { label: "Étape 2", value: "Véhicule" },
-            { label: "Étape 3", value: "Pièces justificatives" },
+            { label: "Étape 1", value: "Profil" },
+            { label: "Étape 2", value: "Véhicules et tarifs" },
+            { label: "Étape 3", value: "Photos des véhicules" },
           ]
         : undefined,
       cta: driver

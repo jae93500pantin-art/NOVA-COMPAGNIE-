@@ -77,6 +77,7 @@ export function DriverReview({
     createdAt: string;
   };
   declared: {
+    birth: string;
     licenceNumber: string;
     vtcCardNumber: string;
     siret: string;
@@ -254,10 +255,17 @@ export function DriverReview({
 
         {/* Ce que le chauffeur a déclaré — la colonne de comparaison. */}
         <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Declared label="N° permis" value={declared.licenceNumber} />
-          <Declared label="N° carte VTC" value={declared.vtcCardNumber} />
-          <Declared label="SIREN / SIRET" value={declared.siret} />
+          <Declared label="Naissance" value={declared.birth} />
           <Declared label="Véhicule" value={declared.vehicle} />
+          {/* Numéros saisis par les dossiers d'avant le 2026-12-17 seulement :
+              ils se lisent désormais sur les pièces ci-dessous. */}
+          {declared.licenceNumber && (
+            <Declared label="N° permis" value={declared.licenceNumber} />
+          )}
+          {declared.vtcCardNumber && (
+            <Declared label="N° carte VTC" value={declared.vtcCardNumber} />
+          )}
+          {declared.siret && <Declared label="SIREN / SIRET" value={declared.siret} />}
         </dl>
       </header>
 

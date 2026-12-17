@@ -135,7 +135,7 @@ export default async function DriverProfile({ params }: { params: { id: string }
               {driver.documentsVerified ? (
                 <div className="mt-4 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] p-3.5">
                   <span className="chip border-emerald-400/40 bg-emerald-400/10 text-emerald-200">
-                    <ShieldCheck className="h-3 w-3" /> Habilitations vérifiées
+                    <ShieldCheck className="h-3 w-3" /> Pièces vérifiées
                   </span>
                   <p className="mt-2 text-[11px] leading-relaxed text-white/45">
                     Permis, carte professionnelle VTC, inscription au registre
@@ -146,10 +146,11 @@ export default async function DriverProfile({ params }: { params: { id: string }
                   </p>
                 </div>
               ) : (
+                // ⚠️ Depuis le 2026-12-17, la vérification est FACULTATIVE : la
+                // mention dit que ce chauffeur ne l'a pas faite, sans plus.
                 <p className="mt-4 rounded-2xl border border-white/10 bg-white/[0.02] p-3.5 text-[11px] leading-relaxed text-white/40">
-                  Les pièces de ce chauffeur n&apos;ont pas toutes été
-                  contrôlées par notre équipe. Demandez-lui ses justificatifs
-                  avant de convenir d&apos;une course.
+                  Ce chauffeur n&apos;a pas fait vérifier ses pièces par notre
+                  équipe (démarche facultative).
                 </p>
               )}
 

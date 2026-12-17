@@ -189,6 +189,28 @@ export default async function AdminDashboardPage() {
 
   const pending = pendingDrivers ?? [];
 
+  /**
+   * Pièces déposées et pas encore contrôlées, par chauffeur VALIDÉ. Depuis le
+   * 2026-12-17 la vérification est facultative : un chauffeur déjà référencé
+   * peut déposer ses pièces à tout moment pour obtenir le badge « Pièces
+   * vérifiées ». Sans ce compteur, rien ne signalerait qu'il attend.
+   * Échec de lecture ⇒ aucun compteur, jamais une erreur de la console.
+   */
+  const docsToCheck = new Map<string, number>();
+  if (approved.length > 0) {
+    const { data: pendingDocs } = await db
+      .from("driver_documents")
+      .select("driver_id")
+      .eq("status", "pending")
+      .in(
+        "driver_id",
+        approved.map((d) => d.id)
+      );
+    for (const r of (pendingDocs ?? []) as { driver_id: string }[]) {
+      docsToCheck.set(r.driver_id, (docsToCheck.get(r.driver_id) ?? 0) + 1);
+    }
+  }
+
   // ── Demandes de devis ────────────────────────────────────────
   /**
    * ⚠️ C'est le seul endroit où une demande se lit si l'e-mail de
@@ -685,6 +707,15 @@ export default async function AdminDashboardPage() {
                       <tr key={d.id} className="transition hover:bg-white/[0.03]">
                         <td className="py-4 text-sm font-medium text-white">
                           {name}
+                          {(docsToCheck.get(d.id) ?? 0) > 0 && (
+                            <Link
+                              href={`/admin/chauffeurs/${d.id}`}
+                              className="ml-2 inline-block rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-normal text-amber-300 hover:bg-amber-400/20"
+                            >
+                              {docsToCheck.get(d.id)} pièce
+                              {(docsToCheck.get(d.id) ?? 0) > 1 ? "s" : ""} à contrôler
+                            </Link>
+                          )}
                         </td>
                         <td className="py-4 text-sm text-white/60">
                           {d.email ?? "—"}

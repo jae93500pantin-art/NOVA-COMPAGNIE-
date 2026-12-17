@@ -40,13 +40,13 @@ const fr = {
     title1: "Allez où vous voulez,",
     title2: "en première classe.",
     subtitle:
-      "Réservez un chauffeur privé vérifié en quelques secondes à Paris — l'excellence à portée de main.",
+      "Trouvez un chauffeur privé en quelques secondes à Paris — l'excellence à portée de main.",
     // ⚠️ Plus de « Connectez-vous pour retrouver vos trajets » : le compte ne
     // garde aucun trajet, et l'annuaire se consulte sans compte.
     pitch:
       "Annuaire direct des chauffeurs VTC. Transmettez votre demande en 1 clic et réglez la course directement avec le chauffeur — 100 % gratuit pour le client, sans commission.",
     freeAccess: "Consultez l'annuaire librement. Mises en relation directes et transparentes.",
-    statVerified: "Chauffeurs vérifiés",
+    statVerified: "Chauffeurs référencés",
     statRating: "Note moyenne",
     statTrips: "Trajets premium",
     statCities: "Villes",
@@ -110,10 +110,13 @@ const fr = {
     step3Text:
       "Demandez à être mis en relation. La prestation et son paiement se règlent directement avec le chauffeur.",
     whyEyebrow: "Pourquoi Nova Compagnie",
-    whyTitle: "Une exigence de vérification, pas une place de marché",
-    feat1Title: "Habilitations vérifiées",
+    // ⚠️ Plus aucune promesse de contrôle (2026-12-17) : Nova ne recueille
+    // plus les pièces des chauffeurs. Promettre une vérification qui n'a pas
+    // lieu serait une pratique commerciale trompeuse.
+    whyTitle: "Un annuaire direct, pas une place de marché",
+    feat1Title: "Fiches présentées par les chauffeurs",
     feat1Text:
-      "Permis, carte VTC, assurance et carte grise examinés sur pièces. La mention « Habilitations vérifiées » figure sur chaque fiche dont toutes les pièces ont été contrôlées.",
+      "Chaque chauffeur présente lui-même son véhicule et ses tarifs. La vérification est facultative : le badge « Pièces vérifiées » signale ceux dont notre équipe a contrôlé les pièces.",
     feat2Title: "Professionnels indépendants",
     feat2Text:
       "Chaque chauffeur exerce pour son compte, sous son SIREN, et facture son client.",
@@ -183,7 +186,7 @@ const fr = {
       // ⚠️ Plus de « habilitations vérifiées avant toute mise en relation »
       // (2026-10-12) : faux depuis la validation par dérogation. La mention
       // est portée fiche par fiche, et c'est elle qu'il faut regarder.
-      "Des chauffeurs VTC indépendants, référencés après examen de leur dossier. Comparez leurs fiches et les tarifs qu'ils annoncent, puis contactez celui que vous choisissez. La mention « Habilitations vérifiées » signale les fiches dont toutes les pièces ont été contrôlées.",
+      "Des chauffeurs VTC indépendants. Comparez leurs fiches et les tarifs qu'ils annoncent, puis contactez celui que vous choisissez. Le badge « Pièces vérifiées » signale les chauffeurs qui ont fait contrôler leurs pièces par notre équipe — une démarche facultative.",
     filters: "Affiner",
     category: "Gamme de véhicule",
     hide: "Masquer",
@@ -203,7 +206,7 @@ const fr = {
       "Les fiches publiées ici sont celles de chauffeurs réels, référencés après examen de leur dossier. Le référencement parisien ouvre bientôt — écrivez-nous en attendant.",
     noneTitle: "Aucun chauffeur ne correspond",
     noneText: "Élargissez vos critères, ou écrivez-nous.",
-    docsVerified: "Habilitations vérifiées",
+    docsVerified: "Pièces vérifiées",
     slotFilter: "Créneau recherché",
     slotNote:
       "Filtre sur les disponibilités déclarées. Un chauffeur qui n'a pas renseigné son planning reste affiché — et l'horaire se convient avec lui.",
@@ -360,14 +363,14 @@ const fr = {
     bookCta: "Voir les chauffeurs",
     heroImageAlt: "Chauffeur privé accueillant un client à l'aéroport",
     badgePro: "Chauffeurs indépendants",
-    badgeSecure: "Pièces contrôlées sur dossier",
+    badgeSecure: "Contact direct avec le chauffeur",
     badgeInstant: "Mise en relation directe",
     badgeFlexible: "Tarifs annoncés par le chauffeur",
     badgeSecureDetail:
-      "Nous contrôlons sur pièces la carte professionnelle VTC et son inscription au registre des exploitants, l'attestation d'assurance (responsabilité civile professionnelle et véhicule), le permis et la carte grise. Les fiches dont le contrôle est complet portent la mention « Habilitations vérifiées » — vérifiez sa présence sur la fiche du chauffeur que vous retenez. Nous constatons l'existence de ces documents ; nous n'exécutons aucun transport.",
+      "La vérification des pièces est facultative pour les chauffeurs. Quand un chauffeur la demande, nous contrôlons sur pièces sa carte professionnelle VTC, son inscription au registre des exploitants, son attestation d'assurance (responsabilité civile professionnelle et véhicule), son permis et sa carte grise ; sa fiche porte alors le badge « Pièces vérifiées ». Nous constatons l'existence de ces documents ; nous n'exécutons aucun transport.",
     badgeSecureShort:
-      "Les fiches dont toutes les pièces ont été contrôlées portent la mention « Habilitations vérifiées ».",
-    learnMore: "Ce que nous contrôlons",
+      "Le badge « Pièces vérifiées » signale les chauffeurs qui ont fait contrôler leurs pièces — une démarche facultative.",
+    learnMore: "Ce que couvre le badge",
     featuresEyebrow: "Ce que proposent les chauffeurs",
     featuresTitle: "Des prestations qui se conviennent avec le chauffeur",
     featuresSubtitle:
@@ -500,11 +503,11 @@ const en: Dict = {
     title1: "Go wherever you want,",
     title2: "in first class.",
     subtitle:
-      "Book a verified private chauffeur in seconds in Paris — excellence at your fingertips.",
+      "Find a private chauffeur in seconds in Paris — excellence at your fingertips.",
     pitch:
       "A direct directory of VTC chauffeurs. Send your request in one click and settle the ride directly with the chauffeur — 100% free for clients, no commission.",
     freeAccess: "Browse the directory freely. Direct, transparent introductions.",
-    statVerified: "Verified chauffeurs",
+    statVerified: "Listed chauffeurs",
     statRating: "Average rating",
     statTrips: "Premium trips",
     statCities: "Cities",
@@ -562,10 +565,10 @@ const en: Dict = {
     step3Text:
       "Ask for an introduction. The ride and its payment are agreed directly with the chauffeur.",
     whyEyebrow: "Why Nova Compagnie",
-    whyTitle: "A verification standard, not a marketplace",
-    feat1Title: "Credentials verified",
+    whyTitle: "A direct directory, not a marketplace",
+    feat1Title: "Listings presented by the chauffeurs",
     feat1Text:
-      "Driving licence, VTC card, insurance and registration document reviewed on file. The “Credentials verified” mark appears on every profile whose documents have all been checked.",
+      "Each chauffeur presents their own vehicle and rates. Verification is optional: the « Documents verified » badge marks those whose documents our team has checked.",
     feat2Title: "Independent professionals",
     feat2Text:
       "Every chauffeur works for themselves, under their own company number, and invoices their own client.",
@@ -629,7 +632,7 @@ const en: Dict = {
     eyebrow: "Our selection",
     title: "Partner chauffeurs",
     subtitle:
-      "Independent VTC chauffeurs, listed after a review of their file. Compare their profiles and the rates they advertise, then contact the one you choose. The « Credentials verified » mention marks the listings whose documents have all been checked.",
+      "Independent VTC chauffeurs. Compare their profiles and the rates they advertise, then contact the one you choose. The « Documents verified » badge marks chauffeurs who had their documents checked by our team — an optional step.",
     filters: "Refine",
     category: "Vehicle class",
     hide: "Hide",
@@ -649,7 +652,7 @@ const en: Dict = {
       "Every listing here belongs to a real chauffeur, listed after a review of their file. Our Paris directory opens shortly — message us in the meantime.",
     noneTitle: "No chauffeur matches",
     noneText: "Widen your filters, or message us.",
-    docsVerified: "Credentials verified",
+    docsVerified: "Documents verified",
     slotFilter: "Time slot",
     slotNote:
       "Filters on declared availability. A chauffeur who has not set their weekly hours still shows up — and the exact time is agreed with them.",
@@ -797,14 +800,14 @@ const en: Dict = {
     bookCta: "See the drivers",
     heroImageAlt: "Private chauffeur greeting a client at the airport",
     badgePro: "Independent chauffeurs",
-    badgeSecure: "Documents checked on file",
+    badgeSecure: "Direct contact with the chauffeur",
     badgeInstant: "Direct introduction",
     badgeFlexible: "Driver-set rates",
     badgeSecureDetail:
-      "We check on file the professional VTC card and its entry in the operator register, the insurance certificate (professional liability and vehicle), the driving licence and the vehicle registration document. Listings whose check is complete carry a « Credentials verified » mention — look for it on the listing of the chauffeur you pick. We confirm that those documents exist; we do not carry out any transport.",
+      "Document verification is optional for chauffeurs. When a chauffeur asks for it, we check on file their professional VTC card, their entry in the operator register, their insurance certificate (professional liability and vehicle), their driving licence and vehicle registration document; their listing then carries the « Documents verified » badge. We confirm that those documents exist; we do not carry out any transport.",
     badgeSecureShort:
-      "Listings whose documents have all been checked carry the « Credentials verified » mention.",
-    learnMore: "What we check",
+      "The « Documents verified » badge marks chauffeurs who had their documents checked — an optional step.",
+    learnMore: "What the badge covers",
     featuresEyebrow: "What the chauffeurs offer",
     featuresTitle: "Services agreed with the chauffeur",
     featuresSubtitle:

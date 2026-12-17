@@ -214,10 +214,13 @@ describe("strict filtering by vehicle class", () => {
     expect(driverHasTransferVehicle(withCats(["Luxury"]), "business")).toBe(false);
   });
 
-  it("ranks a multi-category driver by their best class", () => {
+  // 2026-12-17 : chaque véhicule a sa grille, donc un chauffeur paraît dans
+  // CHAQUE classe qu'il conduit (avant : seulement la plus haute).
+  it("lists a multi-category driver under each class they drive", () => {
     const d = withCats(["Business", "Luxury"]);
     expect(driverHasTransferVehicle(d, "premium")).toBe(true);
-    expect(driverHasTransferVehicle(d, "business")).toBe(false);
+    expect(driverHasTransferVehicle(d, "business")).toBe(true);
+    expect(driverHasTransferVehicle(d, "van")).toBe(false);
   });
 
   it("does not filter on an empty or unknown class", () => {
@@ -226,12 +229,11 @@ describe("strict filtering by vehicle class", () => {
     expect(driversForTransferVehicle(drivers, "")).toHaveLength(drivers.length);
   });
 
-  it("splits the drivers across classes without losing any", () => {
-    const total = vehicles.reduce(
-      (n, v) => n + driversForTransferVehicle(drivers, v.id).length,
-      0
+  it("loses no driver across classes", () => {
+    const seen = new Set(
+      vehicles.flatMap((v) => driversForTransferVehicle(drivers, v.id).map((d) => d.id))
     );
-    expect(total).toBe(drivers.length);
+    expect(seen.size).toBe(drivers.length);
   });
 });
 

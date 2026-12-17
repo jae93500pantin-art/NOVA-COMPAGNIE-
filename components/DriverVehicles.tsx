@@ -1,6 +1,12 @@
 import { Star, Users } from "lucide-react";
 import type { Driver } from "@/lib/types";
-import { vehicleLabel } from "@/lib/vehicles";
+import { hasVehicleRates, vehicleLabel } from "@/lib/vehicles";
+import {
+  AIRPORT_RATE_IDS,
+  AIRPORT_SHORT_LABELS,
+  acceptsAirportTransfers,
+} from "@/lib/transfer";
+import { formatPrice } from "@/lib/utils";
 
 /**
  * Les véhicules d'un chauffeur sur sa fiche publique, le principal en tête.
@@ -51,6 +57,43 @@ export function DriverVehicles({ driver }: { driver: Driver }) {
                     </span>
                   )}
                 </div>
+                {/* La grille de CE véhicule, telle que le chauffeur l'annonce. */}
+                {hasVehicleRates(v.rates) && (
+                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-white/5 pt-3 text-sm">
+                    {v.rates.hour > 0 && (
+                      <>
+                        <dt className="text-white/50">À l&apos;heure</dt>
+                        <dd className="text-right font-medium text-white">
+                          {formatPrice(v.rates.hour)}
+                          <span className="text-xs font-normal text-white/40"> / h</span>
+                        </dd>
+                      </>
+                    )}
+                    {v.rates.day > 0 && (
+                      <>
+                        <dt className="text-white/50">À la journée</dt>
+                        <dd className="text-right font-medium text-white">
+                          {formatPrice(v.rates.day)}
+                          <span className="text-xs font-normal text-white/40"> / jour</span>
+                        </dd>
+                      </>
+                    )}
+                    {acceptsAirportTransfers(driver) &&
+                      AIRPORT_RATE_IDS.map((id) => {
+                        const rate = v.rates.airport[id] ?? 0;
+                        if (rate <= 0) return null;
+                        return (
+                          <div key={id} className="contents">
+                            <dt className="text-white/50">Transfert {AIRPORT_SHORT_LABELS[id]}</dt>
+                            <dd className="text-right font-medium text-white">
+                              <span className="text-xs font-normal text-white/40">dès </span>
+                              {formatPrice(rate)}
+                            </dd>
+                          </div>
+                        );
+                      })}
+                  </dl>
+                )}
               </div>
             </div>
           );

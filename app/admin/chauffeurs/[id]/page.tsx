@@ -8,6 +8,7 @@ import {
   SIGNED_URL_TTL_SECONDS,
 } from "@/lib/adminDocuments";
 import { DriverReview } from "@/components/admin/DriverReview";
+import { ageFromBirthDate, formatBirthDate } from "@/lib/driverIdentity";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -96,7 +97,9 @@ export default async function DriverReviewPage({
   // Ce que le chauffeur a DÉCLARÉ — à comparer avec ce que montrent les pièces.
   const { data: driverRow } = await db
     .from("drivers")
-    .select("licence_number, vtc_card_number, siret, categories, car_make, car_model, car_year, price_per_hour, price_per_day, onboarding_step")
+    // `*` : `birth_date` n'existe qu'après la migration du 2026-12-17, et une
+    // colonne nommée absente ferait échouer toute la lecture.
+    .select("*")
     .eq("id", params.id)
     .maybeSingle();
 
@@ -161,9 +164,11 @@ export default async function DriverReviewPage({
           createdAt: profile.created_at,
         }}
         declared={{
-          licenceNumber: (driverRow as Record<string, string> | null)?.licence_number ?? "",
-          vtcCardNumber: (driverRow as Record<string, string> | null)?.vtc_card_number ?? "",
-          siret: (driverRow as Record<string, string> | null)?.siret ?? "",
+          birth: birthLabel(driverRow as Record<string, unknown> | null),
+          // Dossiers antérieurs au 2026-12-17 seulement : plus rien ne les saisit.
+          licenceNumber: String((driverRow as Record<string, unknown> | null)?.licence_number ?? ""),
+          vtcCardNumber: String((driverRow as Record<string, unknown> | null)?.vtc_card_number ?? ""),
+          siret: String((driverRow as Record<string, unknown> | null)?.siret ?? ""),
           vehicle: vehicleSummary,
         }}
         documents={documents}
@@ -172,4 +177,12 @@ export default async function DriverReviewPage({
       />
     </main>
   );
+}
+
+/** « 14/03/1985 (41 ans) », l'âge seul pour un dossier d'avant `birth_date`, ou "". */
+function birthLabel(row: Record<string, unknown> | null): string {
+  const date = formatBirthDate(row?.birth_date);
+  if (date) return `${date} (${ageFromBirthDate(row?.birth_date)} ans)`;
+  const age = Number(row?.age);
+  return Number.isInteger(age) && age > 0 ? `${age} ans` : "";
 }
