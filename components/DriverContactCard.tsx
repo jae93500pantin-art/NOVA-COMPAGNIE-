@@ -37,7 +37,14 @@ import {
  * Composant **serveur** : aucun état, aucun événement. Le texte est en français
  * en dur, comme le reste de la page qui l'accueille.
  */
-export function DriverContactCard({ driver }: { driver: Driver }) {
+export function DriverContactCard({
+  driver,
+  vehicleName = "",
+}: {
+  driver: Driver;
+  /** Le véhicule de l'annonce consultée, repris dans le message WhatsApp. */
+  vehicleName?: string;
+}) {
   const name = `${driver.firstName} ${driver.lastName}`.trim();
   // Plusieurs véhicules à des prix différents : les montants affichés sont le
   // plus bas d’entre eux, d’où « dès ». Le détail est sous chaque véhicule.
@@ -118,7 +125,7 @@ export function DriverContactCard({ driver }: { driver: Driver }) {
 
         <a
           href={whatsappUrl(
-            `Bonjour, je souhaite être mis en relation avec ${name} (Nova Compagnie).`
+            `Bonjour, je souhaite être mis en relation avec ${name}${vehicleName ? ` pour son véhicule ${vehicleName}` : ""} (Nova Compagnie).`
           )}
           target="_blank"
           rel="noopener noreferrer"

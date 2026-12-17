@@ -157,6 +157,10 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
           // Servie par /api/drivers/[slug]/vehicles/[index]/photo : la liste
           // est lue sans les photos (data-URLs), trop lourdes pour la page.
           listingPhoto: `/api/drivers/${encodeURIComponent(d.id)}/vehicles/${l.vehicleIndex ?? 0}/photo`,
+          listingHref:
+            l.vehicleIndex === null
+              ? `/drivers/${d.id}`
+              : `/drivers/${d.id}?v=${l.vehicleIndex}`,
         }))
       ),
     [pool]
@@ -496,7 +500,7 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
             )}
           >
             {filtered.map((d, i) => (
-              <DriverCard key={d.listingKey} driver={d} index={i} photo={d.listingPhoto} />
+              <DriverCard key={d.listingKey} driver={d} index={i} photo={d.listingPhoto} href={d.listingHref} />
             ))}
           </div>
         )}

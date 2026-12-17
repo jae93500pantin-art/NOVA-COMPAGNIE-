@@ -13,11 +13,14 @@ export function DriverCard({
   driver,
   index = 0,
   photo,
+  href,
 }: {
   driver: Driver;
   index?: number;
   /** Première photo DU VÉHICULE de cette annonce (pas la photo du chauffeur). */
   photo?: string;
+  /** L'annonce de ce véhicule (`/drivers/[id]?v=N`). */
+  href?: string;
 }) {
   const { t } = useI18n();
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -31,7 +34,7 @@ export function DriverCard({
       transition={{ duration: 0.6, delay: (index % 4) * 0.08, ease: [0.22, 1, 0.36, 1] }}
     >
       <Link
-        href={`/drivers/${driver.id}`}
+        href={href ?? `/drivers/${driver.id}`}
         className={cn(
           "group relative block overflow-hidden rounded-3xl glass transition-all duration-500 hover:border-white/20 hover:shadow-glow",
           // Hors ligne : la carte s'efface sans disparaître. Le chauffeur

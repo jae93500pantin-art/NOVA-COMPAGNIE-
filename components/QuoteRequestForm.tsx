@@ -49,9 +49,12 @@ import { whatsappUrl } from "@/lib/whatsapp";
 export function QuoteRequestForm({
   driverSlug,
   driverName,
+  vehicleName = "",
 }: {
   driverSlug: string;
   driverName: string;
+  /** Le véhicule de l'annonce : écrit en tête des précisions de la demande. */
+  vehicleName?: string;
 }) {
   const [form, setForm] = useState<QuoteDraft>({
     name: "",
@@ -91,6 +94,10 @@ export function QuoteRequestForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          details: vehicleName
+            ? `Véhicule : ${vehicleName}${form.details ? `
+${form.details}` : ""}`
+            : form.details,
           driverId: driverSlug,
           [QUOTE_HONEYPOT_FIELD]: trap,
         }),

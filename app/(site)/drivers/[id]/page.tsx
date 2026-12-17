@@ -21,6 +21,7 @@ import { DriverAvatar } from "@/components/DriverAvatar";
 import { DriverVehicles } from "@/components/DriverVehicles";
 import { DriverReviews } from "@/components/DriverReviews";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
+import { vehicleListings, vehicleLabel } from "@/lib/vehicles";
 
 /**
  * ⚠️ Rendue à CHAQUE requête, plus pré-générée (corrigé le 2026-10-12).
@@ -47,11 +48,37 @@ export async function generateMetadata({ params }: { params: { id: string } }) {
   };
 }
 
-export default async function DriverProfile({ params }: { params: { id: string } }) {
+export default async function DriverProfile({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { v?: string };
+}) {
   // `getDirectoryDriver` ne rend que les chauffeurs VALIDÉS : un profil en
   // attente répond 404, il n'est pas encore public.
-  const driver = await getDirectoryDriver(params.id);
-  if (!driver) notFound();
+  const full = await getDirectoryDriver(params.id);
+  if (!full) notFound();
+
+  /**
+   * ⚠️ UNE ANNONCE = UN VÉHICULE (2026-12-17, demande du propriétaire : « ne
+   * pas mélanger »). `?v=N` choisit l'annonce, dans l'ordre de
+   * `vehicleListings` (celui des cartes de l'annuaire). La page ne montre que
+   * CE véhicule : ses photos, sa grille, ses tarifs. Les autres véhicules du
+   * chauffeur sont de simples liens vers leurs propres annonces.
+   */
+  const listings = vehicleListings(full);
+  const requested = Number(searchParams.v ?? 0);
+  const current =
+    Number.isInteger(requested) && requested >= 0 && requested < listings.length
+      ? requested
+      : 0;
+  const driver = listings[current].driver;
+  const vehicle = driver.vehicles?.[0];
+  const vehicleName = vehicle ? vehicleLabel(vehicle) : "";
+  const others = listings
+    .map((l, i) => ({ i, v: l.driver.vehicles?.[0] }))
+    .filter((o) => o.i !== current && o.v);
   const city = getCity(driver.cityId);
 
   // ⚠️ Un fait non renseigné ne s'affiche pas : « 0 ans d'expérience » ou un
@@ -175,7 +202,9 @@ export default async function DriverProfile({ params }: { params: { id: string }
             <Gallery
               photos={driver.car.photos}
               alt={`${driver.car.make} ${driver.car.model}`}
-              driverId={driver.id}
+              // Les photos locales (mode démo) sont celles du principal : ne
+              // pas les plaquer sur l'annonce d'un autre véhicule.
+              driverId={current === 0 ? driver.id : undefined}
             />
           </div>
 
@@ -190,8 +219,31 @@ export default async function DriverProfile({ params }: { params: { id: string }
             ))}
           </div>
 
-          {/* Véhicules — tous, le principal en tête. */}
+          {/* Le véhicule de CETTE annonce, seul. */}
           <DriverVehicles driver={driver} />
+
+          {/* Les autres annonces du même chauffeur : des liens, jamais mêlés à
+              celle-ci. */}
+          {others.length > 0 && (
+            <section className="mt-6">
+              <p className="text-xs uppercase tracking-wider text-white/40">
+                Autres véhicules de ce chauffeur
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {others.map(({ i, v }) => (
+                  <Link
+                    key={i}
+                    href={`/drivers/${driver.id}?v=${i}`}
+                    className="chip transition hover:border-white/30 hover:text-white"
+                  >
+                    <Car className="h-3 w-3" />
+                    {v ? vehicleLabel(v) || v.category : ""}
+                    {v && <span className="text-white/40">· {v.category}</span>}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Languages — masqué quand le chauffeur n'en a déclaré aucune. */}
           {driver.languages.length > 0 && (
@@ -226,12 +278,13 @@ export default async function DriverProfile({ params }: { params: { id: string }
 
         {/* Colonne de droite — contact et demande de devis, pas reservation */}
         <div className="space-y-4">
-          <DriverContactCard driver={driver} />
+          <DriverContactCard driver={driver} vehicleName={vehicleName} />
           {/* Ancre de la barre mobile ; `scroll-mt` laisse la place de la navbar. */}
           <div id="devis" className="scroll-mt-28">
             <QuoteRequestForm
               driverSlug={driver.id}
               driverName={driver.firstName}
+              vehicleName={vehicleName}
             />
           </div>
         </div>
