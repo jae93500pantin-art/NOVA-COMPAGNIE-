@@ -397,8 +397,14 @@ Pour le réactiver un jour : recréer un bouton appelant
 > - Console : la liste « Chauffeurs référencés » affiche « N pièces à
 >   contrôler » (pièces `pending` d’un chauffeur validé) → fiche admin, où
 >   les cases restent cochables après validation.
-> - ⚠️ La **validation** d’un chauffeur sans pièces passe toujours par la
->   **dérogation écrite** (le chemin normal exige les 5 pièces).
+> - **« Valider » suffit toujours** (2026-12-17) : la route d’approbation ne
+>   bloque plus sur les pièces et la dérogation écrite a disparu de l’écran.
+>   La trace `driver_approved` porte `documents_verified` et, sinon, la
+>   liste `missing`. `overrideError` / `canApproveDossier` restent dans
+>   `lib/driverDocuments.ts` (testés) mais plus rien ne les appelle.
+> - Position du propriétaire : Nova est un **simple annuaire** (pas de
+>   réservation, de prix, de contrat, de paiement ni de dispatch), donc hors
+>   statut de centrale de réservation et sans obligation de contrôle préalable.
 > - **Textes publics réécrits** (accueil, annuaire, transfert, fiche, CGU §6,
 >   métadonnées, e-mail de bienvenue) : la vérification est présentée comme
 >   **facultative**, signalée par le badge. ⚠️ Ne jamais promettre un contrôle

@@ -5,8 +5,6 @@ import { sendEmail, driverApprovedEmail } from "@/lib/email";
 import { logAdminAction } from "@/lib/adminDocuments";
 import {
   blockingDocuments,
-  overrideError,
-  DOCUMENT_LABELS,
   type ReviewedDocument,
 } from "@/lib/driverDocuments";
 
@@ -49,19 +47,8 @@ export async function POST(
     return NextResponse.json({ success: true, message: "Chauffeur déjà validé" });
   }
 
-  /**
-   * ⚠️ LE CONTRÔLE DES PIÈCES CONDITIONNE LA VALIDATION.
-   *
-   * C'est le cœur de cette route. La page publique affiche « habilitations
-   * vérifiées » : si ce bouton pouvait valider un dossier que personne n'a
-   * regardé, la mention serait une publicité trompeuse, et un incident avec un
-   * faux chauffeur engagerait la plateforme.
-   *
-   * Trois motifs de blocage, et l'écran doit pouvoir dire lequel : pièce
-   * absente, pièce déposée mais non contrôlée, pièce périmée. Le contrôle est
-   * refait ICI et pas seulement dans l'interface — un bouton grisé n'est pas
-   * une règle, c'est une politesse.
-   */
+  // Les pièces sont lues pour la TRACE (badge acquis ou non au moment de la
+  // validation), plus pour autoriser quoi que ce soit — voir plus bas.
   const { data: docRows } = await db
     .from("driver_documents")
     .select("kind, checked_ok, expires_at")
@@ -76,63 +63,19 @@ export async function POST(
   }));
 
   /**
-   * ⚠️ DÉROGATION : l'administrateur peut valider un dossier incomplet.
+   * ⚠️ 2026-12-17 — LES PIÈCES NE CONDITIONNENT PLUS LA VALIDATION.
    *
-   * Demandé explicitement par le propriétaire le 2026-10-02. Deux garde-fous
-   * **non négociables** l'accompagnent, et les retirer viderait la dérogation
-   * de son sens :
+   * Décision du propriétaire (risque L3141-2 assumé) : la vérification des
+   * pièces est FACULTATIVE pour le chauffeur. « Valider » suffit donc, sans
+   * dérogation ni justification. Ce qui reste lié aux pièces, c'est le badge
+   * « Pièces vérifiées », calculé à la lecture par `allRequiredChecked` —
+   * jamais par le statut du compte.
    *
-   * 1. **Une justification écrite est exigée** (20 caractères minimum). C'est
-   *    la seule pièce qui expliquera, six mois plus tard, pourquoi un dossier
-   *    incomplet a été accepté.
-   * 2. **La trace dit que c'est une dérogation**, avec la liste de ce qui
-   *    manquait. Journaliser une dérogation comme une validation ordinaire
-   *    reviendrait à l'effacer.
-   *
-   * ⚠️ Et surtout : ce chauffeur sera référencé mais **PAS marqué « pièces
-   * vérifiées »** sur sa fiche publique. Référencé et vérifié ne sont plus la
-   * même chose — c'est `allRequiredChecked` qui décide de la mention, pas le
-   * statut du compte.
+   * La trace garde la distinction : `documents_verified` et la liste de ce
+   * qui manquait au moment de la validation.
    */
-  let body: Record<string, unknown> = {};
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    // Pas de corps = validation ordinaire. Le chemin normal reste le plus
-    // simple à appeler ; la dérogation demande un effort explicite.
-  }
-  const wantsOverride = body.override === true;
-  const justification =
-    typeof body.justification === "string" ? body.justification.trim() : "";
-
   const blocking = blockingDocuments(docs);
-
-  if (blocking.length > 0 && wantsOverride) {
-    const invalid = overrideError(justification);
-    if (invalid) {
-      return NextResponse.json({ error: invalid }, { status: 400 });
-    }
-  }
-
-  if (blocking.length > 0 && !wantsOverride) {
-    const REASONS: Record<string, string> = {
-      missing: "absente",
-      unchecked: "non contrôlée",
-      expired: "expirée",
-    };
-    return NextResponse.json(
-      {
-        error: "Dossier incomplet : validation refusée",
-        blocking: blocking.map((b) => ({
-          kind: b.kind,
-          label: DOCUMENT_LABELS[b.kind].label,
-          reason: b.reason,
-          text: `${DOCUMENT_LABELS[b.kind].label} — ${REASONS[b.reason]}`,
-        })),
-      },
-      { status: 409 }
-    );
-  }
+  const documentsVerified = blocking.length === 0;
 
   // 2. Status update (service role — RLS scopes profile writes to their owner).
   /**
@@ -181,38 +124,33 @@ export async function POST(
 
   // Trace de la décision : qui, quand, et sur quelles pièces. C'est la preuve
   // en cas de litige — elle s'écrit APRÈS le succès, jamais avant.
-  const overridden = blocking.length > 0;
   await logAdminAction(
     guard.userId,
-    // ⚠️ Action distincte : chercher « driver_approved » dans le journal ne doit
-    // pas remonter les dérogations, sinon elles se perdent dans la masse.
-    overridden ? "driver_approved_override" : "driver_approved",
+    "driver_approved",
     {
       driver_id: driverId,
       slug,
       documents: docs.map((d) => ({ kind: d.kind, expires_at: d.expiresAt })),
       emailed,
-      ...(overridden
-        ? {
-            justification,
-            bypassed: blocking.map((b) => ({ kind: b.kind, reason: b.reason })),
-          }
-        : {}),
+      documents_verified: documentsVerified,
+      ...(documentsVerified
+        ? {}
+        : { missing: blocking.map((b) => ({ kind: b.kind, reason: b.reason })) }),
     }
   );
 
   return NextResponse.json({
     success: true,
-    overridden,
+    documentsVerified,
     emailed,
     // Le slug est l'URL publique du chauffeur : le renvoyer permet à la console
     // d'y renvoyer directement, et de vérifier qu'il a bien été attribué.
     slug,
     message:
-      (overridden ? "Chauffeur validé PAR DÉROGATION" : "Chauffeur validé") +
+      "Chauffeur validé" +
       (emailed ? " et e-mail d'activation envoyé" : " (e-mail non envoyé)") +
-      // On le redit dans la réponse : l'administrateur doit savoir, à
-      // l'instant où il valide, que la fiche ne portera pas la mention.
-      (overridden ? " — sa fiche ne portera pas « pièces vérifiées »." : ""),
+      // L'administrateur doit savoir, à l'instant où il valide, que la fiche
+      // sera publiée sans le badge.
+      (documentsVerified ? "" : " — sans le badge « Pièces vérifiées »."),
   });
 }

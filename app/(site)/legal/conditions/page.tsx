@@ -59,9 +59,7 @@ export default function TermsPage() {
         Nova Compagnie agit comme intermédiaire technique. Le contrôle des
         habilitations administratives est facultatif : elle ne vérifie, sur
         pièces, que celles des chauffeurs qui le demandent, dont la fiche porte
-        alors le badge « Pièces vérifiées ». Pour les autres, il appartient au
-        client de demander au chauffeur sa carte professionnelle VTC et son
-        attestation d’assurance. Elle n’est pas partie au contrat de
+        alors le badge « Pièces vérifiées ». Elle n’est pas partie au contrat de
         transport et ne saurait être tenue responsable de son exécution.
       </p>
 
