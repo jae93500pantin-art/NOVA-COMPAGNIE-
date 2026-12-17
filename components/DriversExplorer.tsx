@@ -12,6 +12,7 @@ import { MessageCircle, Plane, Search, SlidersHorizontal, X } from "lucide-react
 import { motion } from "framer-motion";
 import { cities } from "@/lib/cities";
 import { DriverCard } from "@/components/DriverCard";
+import { vehicleListings } from "@/lib/vehicles";
 import type { Driver, VehicleCategory } from "@/lib/types";
 import {
   driverServesTransferDestination,
@@ -141,8 +142,22 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
     [pool, deferredTransfer]
   );
 
+  /**
+   * Une carte PAR VÉHICULE (2026-12-17, demande du propriétaire) : un
+   * chauffeur à deux véhicules paraît deux fois, chaque carte avec la gamme
+   * et les tarifs de son véhicule. Les filtres (gamme, classe de transfert,
+   * tri par prix) portent donc sur le véhicule — voir `vehicleListings`.
+   */
+  const listings = useMemo(
+    () =>
+      pool.flatMap((d) =>
+        vehicleListings(d).map((l) => ({ ...l.driver, listingKey: `${d.id}-${l.key}` }))
+      ),
+    [pool]
+  );
+
   const filtered = useMemo(() => {
-    let list = pool.filter((d) => {
+    let list = listings.filter((d) => {
       if (city !== "all" && d.cityId !== city) return false;
       if (category !== "Tous" && !d.categories.includes(category as VehicleCategory))
         return false;
@@ -185,7 +200,7 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
     });
     return list;
   }, [
-    pool,
+    listings,
     city,
     category,
     deferredTransfer,
@@ -475,7 +490,7 @@ export function DriversExplorer({ drivers = [] }: { drivers?: Driver[] }) {
             )}
           >
             {filtered.map((d, i) => (
-              <DriverCard key={d.id} driver={d} index={i} />
+              <DriverCard key={d.listingKey} driver={d} index={i} />
             ))}
           </div>
         )}

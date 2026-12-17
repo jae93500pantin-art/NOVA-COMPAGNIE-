@@ -291,3 +291,50 @@ export function driverForTransferClass<
     car: { ...driver.car, make: first.make, model: first.model },
   };
 }
+
+/**
+ * Une carte d'annuaire PAR VÉHICULE (2026-12-17) : un chauffeur qui a une
+ * berline et un van paraît deux fois, chaque carte avec la gamme, le modèle
+ * et les tarifs de CE véhicule. Le client voit ainsi tous les véhicules
+ * disponibles, et le filtre par gamme porte sur le véhicule, pas sur le
+ * chauffeur.
+ *
+ * Chaque vue garde l'identité du chauffeur (id = slug, la fiche est la même)
+ * et ne porte que son véhicule : `vehicles: [v]`, donc plus de « +N ».
+ * Un chauffeur sans liste de véhicules reste une carte unique, telle quelle.
+ */
+export function vehicleListings<
+  T extends {
+    vehicles?: PublicVehicle[];
+    categories: VehicleCategory[];
+    pricePerHour: number;
+    pricePerDay: number;
+    airportFlatRates?: AirportFlatRates;
+    car: { make: string; model: string; year: number; color: string; photos: string[] };
+  }
+>(driver: T): { key: string; driver: T; vehicleIndex: number | null }[] {
+  const list = primaryFirst(driver.vehicles ?? []);
+  if (list.length <= 1) return [{ key: "0", driver, vehicleIndex: null }];
+  return list.map((v, i) => ({
+    key: String(i),
+    vehicleIndex: i,
+    driver: {
+      ...driver,
+      vehicles: [v],
+      categories: [v.category],
+      car: {
+        ...driver.car,
+        make: v.make,
+        model: v.model,
+        year: v.year ?? 0,
+        color: v.color,
+        photos: v.photos.length > 0 ? v.photos : driver.car.photos,
+      },
+      // Les tarifs de CE véhicule ; sans grille propre, ceux de la fiche
+      // (que `toDriver` lui a déjà recopiés).
+      ...(hasVehicleRates(v.rates)
+        ? { pricePerHour: v.rates.hour, pricePerDay: v.rates.day, airportFlatRates: v.rates.airport }
+        : {}),
+    },
+  }));
+}
