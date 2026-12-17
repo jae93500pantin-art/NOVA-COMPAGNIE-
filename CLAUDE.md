@@ -868,7 +868,7 @@ publique — la table porte nom, e-mail et téléphone de particuliers.
   `rates` : tarif horaire, journalier (obligatoires) et un forfait par aéroport
   (facultatifs, affichés si le chauffeur accepte les transferts). Colonne
   `vehicles.rates` (jsonb `{hour, day, cdg, ory, lbg}`), migration
-  `2026-12-17-tarifs-par-vehicule.sql` **à lancer** ; avant elle, les véhicules
+  `2026-12-17-tarifs-par-vehicule.sql` **appliquée le 2026-12-17** ; sans elle, les véhicules
   s’enregistrent sans grille (repli `PGRST204` / `42703`). Saisie dans
   `VehicleFleetEditor` (`fleetDraftError`), refus 400 nommant le véhicule
   (`fleetRatesError`). ⚠️ `drivers.price_per_*` et
@@ -1409,7 +1409,7 @@ date de naissance · un à cinq véhicules via `VehicleFleetEditor section="deta
 ⚠️ Depuis le 2026-12-17, permis, carte VTC et SIREN **ne se saisissent plus**
 (`lib/driverIdentity.ts`) : ils se lisent sur les pièces de l'étape 3. Les
 colonnes restent pour les anciens dossiers. `drivers.birth_date` vient de
-`2026-12-17-date-de-naissance.sql` (**à lancer** ; avant elle, seul `age` est
+`2026-12-17-date-de-naissance.sql` (**appliquée le 2026-12-17** ; sans elle, seul `age` est
 écrit) → un admin
 valide dans `/admin` → `approve_driver()` crée la ligne d'annuaire, attribue le
 slug et pose `profiles.driver_slug`, **dans une seule transaction**.
