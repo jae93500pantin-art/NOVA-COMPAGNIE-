@@ -96,11 +96,9 @@ export default async function DriverProfile({ params }: { params: { id: string }
                 {driver.badges.includes("Top Pro") && (
                   <BadgeCheck className="h-6 w-6 text-royal-400" />
                 )}
-                {driver.age && (
-                  <span className="text-lg font-normal text-white/40">
-                    · {driver.age} ans
-                  </span>
-                )}
+                {/* ⚠️ Pas d'âge sur la fiche publique (2026-12-17, demande du
+                    propriétaire) : la date de naissance sert au dossier, elle
+                    ne se publie pas. Seule la console admin l'affiche. */}
               </h1>
               {/* ⚠️ Ni note ni compteur d'avis : un avis n'etait certifie que
                   par la course qui l'avait produite. Sans reservation, il n'y a
