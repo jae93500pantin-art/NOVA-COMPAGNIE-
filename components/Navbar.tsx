@@ -120,7 +120,17 @@ export function Navbar() {
             : "px-5 py-4 lg:px-8"
         )}
       >
-        <Link href="/" className="group flex items-center">
+        <Link href="/" className="group flex items-center gap-2.5">
+          {/* Le logo (globe doré), même image que le favicon. 96 px affichés
+              à 32 : net sur les écrans haute densité. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo.png"
+            alt=""
+            width={32}
+            height={32}
+            className="h-8 w-8 shrink-0 transition-transform duration-500 group-hover:rotate-12"
+          />
           <span className="text-lg font-semibold tracking-tight">
             Nova <span className="text-royal-400">Compagnie</span>
           </span>
