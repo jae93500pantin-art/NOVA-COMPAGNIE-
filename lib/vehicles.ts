@@ -149,6 +149,21 @@ export function sanitizeVehicles(raw: unknown, now = new Date()): VehicleInput[]
   return withSinglePrimary(list);
 }
 
+/**
+ * Déplace l'élément `from` à la position `to` (photos d'un véhicule : le
+ * chauffeur choisit leur ordre, la première sert de couverture). Un indice
+ * hors bornes rend la liste inchangée, jamais un trou ni un doublon.
+ */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const n = list.length;
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return [...list];
+  if (from < 0 || from >= n || to < 0 || to >= n || from === to) return [...list];
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
 /** Exactement un principal (le premier marqué, sinon le premier). */
 export function withSinglePrimary<T extends { isPrimary: boolean }>(list: T[]): T[] {
   if (list.length === 0) return list;

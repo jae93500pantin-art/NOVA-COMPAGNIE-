@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   MAX_VEHICLES,
   MAX_VEHICLE_PHOTOS,
+  moveItem,
   primaryFirst,
   primaryVehicle,
   sanitizeVehicles,
@@ -108,5 +109,27 @@ describe("principal et gammes", () => {
     expect(withSinglePrimary([])).toEqual([]);
     expect(primaryFirst([])).toEqual([]);
     expect(primaryVehicle([])).toBeUndefined();
+  });
+});
+
+describe("moveItem (ordre des photos)", () => {
+  const list = ["a", "b", "c", "d"];
+
+  it("avance et recule un élément", () => {
+    expect(moveItem(list, 3, 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moveItem(list, 0, 2)).toEqual(["b", "c", "a", "d"]);
+    expect(moveItem(list, 1, 2)).toEqual(["a", "c", "b", "d"]);
+  });
+
+  it("ne modifie pas la liste d'origine", () => {
+    moveItem(list, 0, 3);
+    expect(list).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("ignore un indice hors bornes ou non entier, sans perdre ni doubler", () => {
+    expect(moveItem(list, -1, 2)).toEqual(list);
+    expect(moveItem(list, 0, 4)).toEqual(list);
+    expect(moveItem(list, 0.5, 1)).toEqual(list);
+    expect(moveItem([], 0, 0)).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ImagePlus, Plus, Star, Trash2, X } from "lucide-react";
+import { ImagePlus, Plus, Star, Trash2 } from "lucide-react";
+import { SortablePhotoGrid } from "@/components/SortablePhotoGrid";
 import type { VehicleCategory } from "@/lib/types";
 import {
   MAX_VEHICLES,
@@ -360,26 +361,11 @@ export function VehicleFleetEditor({
 
             {showPhotos && (
             <>
-            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {v.photos.map((p, idx) => (
-                <div
-                  key={idx}
-                  className="relative aspect-video overflow-hidden rounded-xl border border-white/10"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p} alt={`Véhicule ${i + 1}, photo ${idx + 1}`} className="h-full w-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      patch(v.key, { photos: v.photos.filter((_, j) => j !== idx) })
-                    }
-                    aria-label="Retirer la photo"
-                    className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+            <SortablePhotoGrid
+              photos={v.photos}
+              onChange={(photos) => patch(v.key, { photos })}
+              altPrefix={`Véhicule ${i + 1}`}
+            >
               {v.photos.length < MAX_VEHICLE_PHOTOS && (
                 <label className="grid aspect-video cursor-pointer place-items-center rounded-xl border border-dashed border-white/15 text-white/50 transition hover:border-royal-400/50 hover:text-white">
                   <span className="flex flex-col items-center gap-1 text-[11px]">
@@ -395,7 +381,7 @@ export function VehicleFleetEditor({
                   />
                 </label>
               )}
-            </div>
+            </SortablePhotoGrid>
             <p className="mt-1 text-[11px] text-white/30">
               {v.photos.length}/{MAX_VEHICLE_PHOTOS} photos · redimensionnées automatiquement
             </p>
