@@ -60,6 +60,15 @@ const nextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      // Le service worker doit être revalidé à chaque visite : mis en cache
+      // par le navigateur, une version corrigée mettrait des jours à arriver.
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
     ];
   },
 };

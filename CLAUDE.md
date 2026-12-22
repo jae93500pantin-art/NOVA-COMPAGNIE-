@@ -1319,6 +1319,22 @@ Les retirer aussi du `.env.local` de la VM lors du prochain déploiement.
 - Input validation/sanitisation on the public live API.
 - No `dangerouslySetInnerHTML`; image hosts allow-listed (anti-SSRF).
 
+## PWA (application installable, 2026-12-22)
+
+- `app/manifest.ts` (→ `/manifest.webmanifest`) : `id`, `scope`, icônes 192/512
+  `any` + `public/icon-maskable-512.png` (globe à 78 % sur #05060a, zone sûre
+  Android), raccourcis Annuaire / Transfert.
+- `public/sw.js`, enregistré par `ServiceWorkerRegister` (root layout,
+  **production seulement**). ⚠️ Il ne met **aucune page en cache** : réseau
+  d'abord, et `/offline.html` seulement sur panne réseau. Mettre en cache
+  l'annuaire servirait des tarifs périmés ; `/compte`, `/admin`, `/api` des
+  données personnelles qui survivraient à la déconnexion. Bumper `VERSION`
+  à chaque modification de `sw.js` ou `offline.html`.
+- `/sw.js` est servi `no-cache` (`next.config.js`) et exclu du middleware.
+- `InstallAppButton` (barre légale du footer) : n'apparaît que si
+  `beforeinstallprompt` a été émis (Chrome/Edge/Android) ou sur iPhone/iPad
+  (bulle « Partager → Sur l'écran d'accueil »), jamais en mode standalone.
+
 ## iOS Safari / mobile conventions
 
 - Use `min-h-screen-dvh` / `h-screen-dvh` (NOT `vh`) to avoid the address-bar jump.

@@ -152,6 +152,9 @@ const fr = {
     cookies: "Cookies",
     legal: "Mentions légales",
     admin: "Administration",
+    install: "Installer l'application",
+    installIosHint:
+      "Dans Safari, touchez le bouton Partager, puis « Sur l'écran d'accueil ».",
   },
   admin: {
     loginTitle: "Administration",
@@ -601,6 +604,9 @@ const en: Dict = {
     cookies: "Cookies",
     legal: "Legal notice",
     admin: "Administration",
+    install: "Install the app",
+    installIosHint:
+      "In Safari, tap the Share button, then “Add to Home Screen”.",
   },
   admin: {
     loginTitle: "Administration",

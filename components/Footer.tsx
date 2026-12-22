@@ -10,6 +10,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { CONTACT_EMAIL, CONTACT_PHONE_DISPLAY } from "@/lib/contact";
 import { whatsappUrl } from "@/lib/whatsapp";
+import { InstallAppButton } from "@/components/InstallAppButton";
 
 export function Footer() {
   const { t } = useI18n();
@@ -115,6 +116,7 @@ export function Footer() {
             <Link href="/legal/conditions" className="inline-flex min-h-10 items-center hover:text-white/70 sm:min-h-0">{t("footer.terms")}</Link>
             <Link href="/legal/cookies" className="inline-flex min-h-10 items-center hover:text-white/70 sm:min-h-0">{t("footer.cookies")}</Link>
             <Link href="/legal/mentions-legales" className="inline-flex min-h-10 items-center hover:text-white/70 sm:min-h-0">{t("footer.legal")}</Link>
+            <InstallAppButton className="inline-flex min-h-10 items-center gap-1.5 hover:text-white/70 sm:min-h-0" />
             {/* Accès interne. Discret mais non caché : l'URL n'est pas un
                 secret, c'est `requireAdmin()` qui protège la console. */}
             <Link
